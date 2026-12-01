@@ -6,16 +6,17 @@ Evidence-grounded AI incident investigation for cloud-native systems. Team Aethe
 
 Read first: [`docs/TraceGuard_AI_Blueprint_v1.3.1.pdf`](docs/TraceGuard_AI_Blueprint_v1.3.1.pdf) and [`docs/contracts.md`](docs/contracts.md).
 
-## Quick start (database only, for now)
+## Quick start
 
 ```bash
-cp .env.example .env          # then fill in GEMINI_API_KEY
+cp .env.example .env
 docker compose up -d postgres
-npm install                   # once package.json exists (server/client are added in Phase 1)
-npx prisma migrate dev --name init
+npm install
+npx prisma migrate deploy
+npx prisma db seed -- --with-investigation
 ```
 
-After the first migration, add the custom SQL (ID sequences + audit trigger), see `prisma/sql/README.md`.
+Postgres is exposed on host port 5433.
 
 ## Ownership (enforced by `.github/CODEOWNERS`)
 
