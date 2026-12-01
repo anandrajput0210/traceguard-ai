@@ -1,0 +1,198 @@
+{
+  "incident": {
+    "id": "INC-001",
+    "title": "Checkout failures: payment-service database pool exhausted",
+    "status": "INVESTIGATING",
+    "severity": "P1",
+    "blastRadius": "order-service, inventory-service",
+    "alertCount": 42,
+    "startedAt": "2026-12-01T10:01:02.000Z",
+    "detectedAt": "2026-12-01T10:03:30.000Z",
+    "createdAt": "2026-12-01T10:03:31.000Z"
+  },
+  "evidence": [
+    {
+      "id": "CHANGE-007",
+      "incidentId": "INC-001",
+      "type": "CHANGE",
+      "service": "payment-service",
+      "traceId": null,
+      "timestamp": "2026-12-01T10:00:00.000Z",
+      "summary": "payment.db.pool_max changed from 20 to 2 (rollout-0412)",
+      "payload": {
+        "changeType": "config",
+        "key": "payment.db.pool_max",
+        "oldValue": 20,
+        "newValue": 2,
+        "author": "deploy-bot",
+        "rolloutId": "rollout-0412"
+      },
+      "redacted": false
+    },
+    {
+      "id": "LOG-104",
+      "incidentId": "INC-001",
+      "type": "LOG",
+      "service": "payment-service",
+      "traceId": "trace-7f3a91c2",
+      "timestamp": "2026-12-01T10:01:02.000Z",
+      "summary": "ERROR connection acquisition timeout after 5000ms (pool_max=2, active=2, waiting=14)",
+      "payload": {
+        "level": "ERROR",
+        "message": "Timeout acquiring connection from pool after 5000ms (pool_max=2, active=2, waiting=14)",
+        "logger": "payment.db.pool",
+        "traceId": "trace-7f3a91c2",
+        "poolMax": 2,
+        "active": 2,
+        "waiting": 14
+      },
+      "redacted": false
+    },
+    {
+      "id": "METRIC-022",
+      "incidentId": "INC-001",
+      "type": "METRIC",
+      "service": "payment-service",
+      "traceId": null,
+      "timestamp": "2026-12-01T10:01:05.000Z",
+      "summary": "db_pool_utilization reached 100% (threshold 95%)",
+      "payload": {
+        "metric": "db_pool_utilization",
+        "unit": "percent",
+        "value": 100,
+        "threshold": 95,
+        "poolMax": 2,
+        "series": [
+          {
+            "t": "2026-12-01T09:59:00.000Z",
+            "value": 35
+          },
+          {
+            "t": "2026-12-01T09:59:30.000Z",
+            "value": 38
+          },
+          {
+            "t": "2026-12-01T10:00:00.000Z",
+            "value": 42
+          },
+          {
+            "t": "2026-12-01T10:00:30.000Z",
+            "value": 71
+          },
+          {
+            "t": "2026-12-01T10:01:00.000Z",
+            "value": 98
+          },
+          {
+            "t": "2026-12-01T10:01:05.000Z",
+            "value": 100
+          },
+          {
+            "t": "2026-12-01T10:01:30.000Z",
+            "value": 100
+          },
+          {
+            "t": "2026-12-01T10:02:00.000Z",
+            "value": 100
+          },
+          {
+            "t": "2026-12-01T10:02:30.000Z",
+            "value": 100
+          },
+          {
+            "t": "2026-12-01T10:03:00.000Z",
+            "value": 100
+          }
+        ]
+      },
+      "redacted": false
+    },
+    {
+      "id": "CHANGE-008",
+      "incidentId": "INC-001",
+      "type": "CHANGE",
+      "service": "order-service",
+      "traceId": null,
+      "timestamp": "2026-12-01T10:02:30.000Z",
+      "summary": "feature flag enable_promo_banner changed from false to true",
+      "payload": {
+        "changeType": "feature_flag",
+        "key": "enable_promo_banner",
+        "oldValue": false,
+        "newValue": true,
+        "author": "growth-team",
+        "rolloutId": "flag-0099"
+      },
+      "redacted": false
+    }
+  ],
+  "investigation": {
+    "id": "INV-101",
+    "incidentId": "INC-001",
+    "provider": "GEMINI",
+    "rootCauseService": "payment-service",
+    "hypothesis": "Payment Service exhausted its database connection pool after payment.db.pool_max was lowered from 20 to 2 at 10:00:00. Connection acquisition timeouts followed, which cascaded into failed checkouts in Order Service and degraded stock reservations in Inventory Service.",
+    "uncertainty": "Consistent with the verified evidence, not proven. Traffic volume was not in the evidence slice, so a coincident load spike cannot be ruled out.",
+    "status": "HYPOTHESIS",
+    "reviewedBy": null,
+    "reviewedAt": null,
+    "tokensUsed": 3120,
+    "latencyMs": 4280,
+    "createdAt": "2026-12-01T10:04:10.000Z",
+    "citations": [
+      {
+        "id": 1,
+        "investigationId": "INV-101",
+        "evidenceId": "CHANGE-007",
+        "role": "CAUSE",
+        "claimText": "payment.db.pool_max was reduced from 20 to 2 at 10:00:00, before the first error.",
+        "verified": true,
+        "failedRules": []
+      },
+      {
+        "id": 2,
+        "investigationId": "INV-101",
+        "evidenceId": "LOG-104",
+        "role": "CAUSE",
+        "claimText": "Payment Service logged a connection acquisition timeout at 10:01:02, the first ERROR in the incident.",
+        "verified": true,
+        "failedRules": []
+      },
+      {
+        "id": 3,
+        "investigationId": "INV-101",
+        "evidenceId": "METRIC-022",
+        "role": "CAUSE",
+        "claimText": "Pool utilization reached 100% at 10:01:05, above the 95% saturation threshold.",
+        "verified": true,
+        "failedRules": []
+      },
+      {
+        "id": 4,
+        "investigationId": "INV-101",
+        "evidenceId": "CHANGE-008",
+        "role": "CAUSE",
+        "claimText": "A feature flag change at 10:02:30 may have contributed to the failures.",
+        "verified": false,
+        "failedRules": [
+          "CAUSAL_ORDER",
+          "NOT_RELEVANT"
+        ]
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "ACT-001",
+      "incidentId": "INC-001",
+      "investigationId": "INV-101",
+      "title": "Restore payment.db.pool_max to 20 (dry run)",
+      "dryRunCommand": "config set payment.db.pool_max 20 --service payment-service --dry-run",
+      "approvalStatus": "PENDING",
+      "decidedBy": null,
+      "decidedAt": null,
+      "auditNote": null,
+      "createdAt": "2026-12-01T10:04:11.000Z"
+    }
+  ]
+}

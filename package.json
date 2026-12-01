@@ -1,0 +1,36 @@
+{
+  "name": "traceguard-ai",
+  "version": "1.0.0",
+  "description": "Find the cause. Show the evidence. Keep humans in control.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anandrajput0210/traceguard-ai.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/anandrajput0210/traceguard-ai/issues"
+  },
+  "homepage": "https://github.com/anandrajput0210/traceguard-ai#readme",
+  "dependencies": {
+    "@prisma/client": "^6.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "prisma": "^6.19.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
