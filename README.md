@@ -18,6 +18,10 @@ npx prisma db seed -- --with-investigation
 
 Postgres is exposed on host port 5433.
 
+## Database
+
+Migrations in prisma/migrations are the source of truth, including ID sequences and the audit trigger.
+
 ## Ownership (enforced by `.github/CODEOWNERS`)
 
 | Owner | Area |
