@@ -12,6 +12,8 @@ permissions:
 jobs:
   server:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://traceguard:traceguard@localhost:5432/traceguard?schema=public
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,8 +22,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx prisma validate
-        env:
-          DATABASE_URL: postgresql://traceguard:traceguard@localhost:5432/traceguard?schema=public
+      - run: npx prisma generate
       - run: npm run typecheck
       - run: npm test
 
