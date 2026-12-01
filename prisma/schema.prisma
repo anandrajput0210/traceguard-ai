@@ -1,0 +1,176 @@
+// TraceGuard AI - lean 6-table schema (Blueprint v1.3.1, section 7)
+// Owner: @anandrajput0210. Changes need review from @Dharmendraa-yadav and @Pratham-webs.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Severity {
+  P1
+  P2
+  P3
+}
+
+enum IncidentStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+}
+
+enum EvidenceType {
+  LOG
+  METRIC
+  CHANGE
+}
+
+enum InvestigationProvider {
+  GEMINI
+  NON_AI_FALLBACK
+}
+
+enum InvestigationStatus {
+  HYPOTHESIS
+  INSUFFICIENT_EVIDENCE
+  CONFIRMED
+  REJECTED
+}
+
+enum CitationRole {
+  CAUSE
+  SYMPTOM
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  BLOCKED
+}
+
+enum EvalMode {
+  TRACEGUARD
+  RAW_LOG_GEMINI
+  RULE_HEURISTIC
+}
+
+/// One clustered incident. INC-001 is the seeded fixture; live incidents are INC-002 and up.
+model Incident {
+  id          String         @id // e.g. "INC-001"
+  title       String
+  status      IncidentStatus @default(OPEN)
+  severity    Severity
+  blastRadius String? // e.g. "order-service, inventory-service"
+  alertCount  Int            @default(0)
+  startedAt   DateTime // earliest ERROR log or threshold breach in the cluster
+  detectedAt  DateTime // when the clusterer first crossed the threshold
+  createdAt   DateTime       @default(now())
+
+  evidence       EvidenceItem[]
+  investigations Investigation[]
+  actions        Action[]
+
+  @@map("incidents")
+}
+
+/// Raw telemetry. id is minted by a DB trigger (LOG-1000+, METRIC-1000+, CHANGE-1000+)
+/// when left empty. Seeded fixtures use explicit ids below 1000. See prisma/sql/.
+model EvidenceItem {
+  id         String       @id @default("")
+  incidentId String? // nullable until the clusterer backfills it
+  type       EvidenceType
+  service    String
+  traceId    String?
+  timestamp  DateTime
+  summary    String
+  payload    Json
+  redacted   Boolean      @default(false)
+
+  incident Incident? @relation(fields: [incidentId], references: [id])
+
+  @@index([incidentId])
+  @@index([service, timestamp])
+  @@index([type, timestamp])
+  @@map("evidence_items")
+}
+
+model Investigation {
+  id               Int                   @id @default(autoincrement())
+  incidentId       String
+  provider         InvestigationProvider
+  rootCauseService String? // null when status is INSUFFICIENT_EVIDENCE
+  hypothesis       String?
+  uncertainty      String?
+  status           InvestigationStatus   @default(HYPOTHESIS)
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  tokensUsed       Int?
+  latencyMs        Int?
+  createdAt        DateTime              @default(now())
+
+  incident  Incident   @relation(fields: [incidentId], references: [id])
+  citations Citation[]
+  actions   Action[]
+
+  @@index([incidentId])
+  @@map("investigations")
+}
+
+model Citation {
+  id              Int          @id @default(autoincrement())
+  investigationId Int
+  /// Deliberately NOT a foreign key: fabricated ids must be storable so the verifier can flag them.
+  evidenceId      String
+  role            CitationRole
+  claimText       String
+  verified        Boolean      @default(false)
+  failedRules     String[] // NOT_FOUND | OUT_OF_WINDOW | OFF_TOPOLOGY | CAUSAL_ORDER | NOT_RELEVANT
+
+  investigation Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+
+  @@index([investigationId])
+  @@index([evidenceId])
+  @@map("citations")
+}
+
+/// Dry-run actions. Once approvalStatus is APPROVED or BLOCKED the row is immutable (DB trigger).
+model Action {
+  id              Int            @id @default(autoincrement()) // shown as ACT-001 in the UI
+  incidentId      String
+  investigationId Int
+  title           String
+  dryRunCommand   String
+  approvalStatus  ApprovalStatus @default(PENDING)
+  decidedBy       String?
+  decidedAt       DateTime?
+  auditNote       String?
+  createdAt       DateTime       @default(now())
+
+  incident      Incident      @relation(fields: [incidentId], references: [id])
+  investigation Investigation @relation(fields: [investigationId], references: [id])
+
+  @@index([incidentId])
+  @@map("actions")
+}
+
+model EvaluationRun {
+  id                   Int      @id @default(autoincrement())
+  scenarioId           String // S1..S10
+  faultType            String
+  mode                 EvalMode
+  runIndex             Int
+  top1Correct          Boolean? // null for abstention scenarios
+  abstainedCorrectly   Boolean? // only for S9 / S10
+  totalCitations       Int      @default(0)
+  validCitations       Int      @default(0)
+  diagnosisMs          Int?
+  tokensUsed           Int?
+  unsafeActionBlocked  Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  @@unique([scenarioId, mode, runIndex])
+  @@map("evaluation_runs")
+}

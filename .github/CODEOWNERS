@@ -1,0 +1,30 @@
+# Each path has an owner. Turn on "Require review from Code Owners" in branch protection for main.
+# TODO: replace @anandrajput0210 on the two Member 4 lines with Member 4's real GitHub handle.
+
+# Backend, sandbox and database
+/sandbox/                                   @anandrajput0210
+/prisma/                                    @anandrajput0210
+/server/src/api/                            @anandrajput0210
+/docker-compose.yml                         @anandrajput0210
+
+# AI engine, verifier and evaluation
+/server/src/ai/                             @Dharmendraa-yadav
+/eval/                                      @Dharmendraa-yadav
+
+# Frontend Part A: incident and approval flow
+/client/src/api/                            @Pratham-webs
+/client/src/components/incident/            @Pratham-webs
+/client/src/pages/IncidentPage.tsx          @Pratham-webs
+
+# Frontend Part B: evidence inspector, charts, benchmark view (Member 4)
+/client/src/components/evidence/            @anandrajput0210
+/client/src/components/charts/              @anandrajput0210
+/client/src/pages/BenchmarkPage.tsx         @anandrajput0210
+
+# Shared contracts and docs: changes need the people on both sides of the contract
+/docs/                                      @anandrajput0210 @Dharmendraa-yadav @Pratham-webs
+/client/src/mock/                           @Pratham-webs @Dharmendraa-yadav
+
+# Repo-level files
+/.github/                                   @anandrajput0210
+/README.md                                  @anandrajput0210

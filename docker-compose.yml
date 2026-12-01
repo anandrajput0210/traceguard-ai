@@ -1,0 +1,22 @@
+# Local dev database. Sandbox services get added here by @anandrajput0210.
+services:
+  postgres:
+    image: postgres:16
+    container_name: traceguard-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: traceguard
+      POSTGRES_PASSWORD: traceguard
+      POSTGRES_DB: traceguard
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traceguard -d traceguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
