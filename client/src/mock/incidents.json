@@ -1,0 +1,14 @@
+[
+  {
+    "id": "INC-001",
+    "title": "Checkout failures: payment-service database pool exhausted",
+    "status": "INVESTIGATING",
+    "severity": "P1",
+    "blastRadius": "order-service, inventory-service",
+    "alertCount": 42,
+    "startedAt": "2026-12-01T10:01:02.000Z",
+    "detectedAt": "2026-12-01T10:03:30.000Z",
+    "createdAt": "2026-12-01T10:03:31.000Z",
+    "investigationStatus": "HYPOTHESIS"
+  }
+]
