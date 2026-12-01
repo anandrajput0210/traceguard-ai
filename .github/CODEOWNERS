@@ -1,5 +1,5 @@
 # Each path has an owner. Turn on "Require review from Code Owners" in branch protection for main.
-# TODO: replace @anandrajput0210 on the two Member 4 lines with Member 4's real GitHub handle.
+# TODO: set Member 4's real GitHub handle
 
 # Backend, sandbox and database
 /sandbox/                                   @anandrajput0210
@@ -17,9 +17,9 @@
 /client/src/pages/IncidentPage.tsx          @Pratham-webs
 
 # Frontend Part B: evidence inspector, charts, benchmark view (Member 4)
-/client/src/components/evidence/            @anandrajput0210
-/client/src/components/charts/              @anandrajput0210
-/client/src/pages/BenchmarkPage.tsx         @anandrajput0210
+/client/src/components/evidence/            @MEMBER4_HANDLE
+/client/src/components/charts/              @MEMBER4_HANDLE
+/client/src/pages/BenchmarkPage.tsx          @MEMBER4_HANDLE
 
 # Shared contracts and docs: changes need the people on both sides of the contract
 /docs/                                      @anandrajput0210 @Dharmendraa-yadav @Pratham-webs
