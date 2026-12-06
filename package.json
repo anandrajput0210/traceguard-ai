@@ -9,7 +9,8 @@
   "scripts": {
     "test": "vitest run",
     "server:dev": "tsx watch server/src/index.ts",
-    "typecheck": "tsc --noEmit -p server/tsconfig.json"
+    "typecheck": "tsc --noEmit -p server/tsconfig.json",
+    "server:live": "tsx watch server/src/index.ts --ingest"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
