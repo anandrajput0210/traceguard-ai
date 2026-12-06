@@ -182,3 +182,62 @@ describe('REST API integration against seeded INC-001', () => {
     });
   });
 });
+
+describe('contract fixes (validation, empty evaluations, replay, review)', () => {
+  it('behaves as docs/contracts.md says', async ({ skip }) => {
+    if (!databaseReachable || !admin || !testDatabaseUrl) {
+      skip('Local Postgres on host port 5433 is not reachable');
+    }
+
+    const testClient = await resetSeededTestSchema();
+    const server = createApp(testClient).listen(0);
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port');
+      const baseUrl = `http://127.0.0.1:${address.port}`;
+      const post = (path: string, body: unknown) =>
+        fetch(`${baseUrl}${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+
+      // ids are validated (400), unknown incidents are 404, unknown routes are JSON 404
+      expect((await fetch(`${baseUrl}/api/incidents/banana`)).status).toBe(400);
+      expect((await fetch(`${baseUrl}/api/incidents/INC-999`)).status).toBe(404);
+      const unknownRoute = await fetch(`${baseUrl}/api/nope`);
+      expect(unknownRoute.status).toBe(404);
+      expect((await unknownRoute.json()).error.code).toBe('NOT_FOUND');
+
+      // no benchmark rows yet: empty array, never the illustrative mock
+      const evaluations = await fetch(`${baseUrl}/api/evaluations`);
+      expect(evaluations.status).toBe(200);
+      expect(await evaluations.json()).toEqual([]);
+
+      // citations come back ordered by id
+      const detail = await (await fetch(`${baseUrl}/api/incidents/INC-001`)).json();
+      const ids: number[] = detail.investigation.citations.map((c: { id: number }) => c.id);
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+
+      // engine not wired: replay the stored INV-101 (200 + X-Engine header); bad body is a 400
+      const replay = await post('/api/incidents/INC-001/investigate', { forceFallback: true });
+      expect(replay.status).toBe(200);
+      expect(replay.headers.get('x-engine')).toBe('replay');
+      expect((await replay.json()).investigation.id).toBe('INV-101');
+      expect((await post('/api/incidents/INC-001/investigate', { forceFallback: 'yes' })).status).toBe(400);
+
+      // confirming a diagnosis does not resolve the incident; a second review is refused
+      const review = await post('/api/investigations/INV-101/review', { decision: 'CONFIRM', reviewedBy: 'it' });
+      expect(review.status).toBe(200);
+      expect((await review.json()).investigation.status).toBe('CONFIRMED');
+      const after = await (await fetch(`${baseUrl}/api/incidents/INC-001`)).json();
+      expect(after.incident.status).toBe('INVESTIGATING');
+      const again = await post('/api/investigations/INV-101/review', { decision: 'REJECT', reviewedBy: 'it' });
+      expect(again.status).toBe(409);
+    } finally {
+      server.close();
+      await once(server, 'close');
+    }
+  });
+});
