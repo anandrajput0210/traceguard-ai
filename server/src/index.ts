@@ -3,6 +3,7 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import { loadEnvFile } from 'node:process';
 import { PrismaClient } from '@prisma/client';
+import { startIngestion } from './api/ingest/start';
 import { createApiRouter, errorHandler, notFoundHandler } from './api/router';
 import type { InvestigationEngine } from './api/router';
 
@@ -24,7 +25,10 @@ export function createApp(prisma: PrismaClient = new PrismaClient(), engine?: In
 
 if (process.env.NODE_ENV !== 'test') {
   const port = Number(process.env.PORT) || 4000;
-  createApp().listen(port, () => {
+  const prisma = new PrismaClient();
+  createApp(prisma).listen(port, () => {
     console.log(`Server listening on port ${port}`);
   });
+  // `npm run server:live` (or --ingest): poll the sandbox, store its telemetry as evidence, cluster it into incidents
+  if (process.argv.includes('--ingest') || process.env.INGEST_SANDBOX === 'true') startIngestion(prisma);
 }
