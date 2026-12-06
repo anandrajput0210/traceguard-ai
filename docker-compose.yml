@@ -1,4 +1,4 @@
-# Local dev database. Sandbox services get added here by @anandrajput0210.
+# Local dev stack: TraceGuard's Postgres plus the sandbox (the fault-injection testbed, not the product).
 services:
   postgres:
     image: postgres:16
@@ -17,6 +17,50 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ---- Sandbox: Order -> Inventory / Payment (see sandbox/README.md) ----
+  order-service:
+    build: ./sandbox
+    command: ["node", "services/order.mjs"]
+    restart: unless-stopped
+    environment:
+      PORT: "4001"
+      PAYMENT_URL: http://payment-service:4002
+      INVENTORY_URL: http://inventory-service:4003
+    ports:
+      - "4001:4001"
+    depends_on:
+      - payment-service
+      - inventory-service
+
+  payment-service:
+    build: ./sandbox
+    command: ["node", "services/payment.mjs"]
+    restart: unless-stopped
+    environment:
+      PORT: "4002"
+    ports:
+      - "4002:4002"
+
+  inventory-service:
+    build: ./sandbox
+    command: ["node", "services/inventory.mjs"]
+    restart: unless-stopped
+    environment:
+      PORT: "4003"
+    ports:
+      - "4003:4003"
+
+  # Steady checkout traffic so there is always telemetry. Stop it with: docker compose stop loadgen
+  loadgen:
+    build: ./sandbox
+    command: ["node", "loadgen.mjs"]
+    restart: unless-stopped
+    environment:
+      ORDER_URL: http://order-service:4001
+      LOAD_RPS: "12"
+    depends_on:
+      - order-service
 
 volumes:
   pgdata:
