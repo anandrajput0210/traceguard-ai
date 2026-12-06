@@ -23,10 +23,11 @@ Status: **FROZEN as of 2026-12-01.** Mock fixtures in `client/src/mock/` match t
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | Bad body or bad id format |
+| 400 | `VALIDATION_ERROR` | Bad body or bad id format (`INC-<n>`, `INV-<n>`, `ACT-<n>`) |
 | 404 | `NOT_FOUND` | Unknown incident, investigation or action |
 | 409 | `INVALID_STATE` | Action not allowed in the current state (see each endpoint) |
 | 409 | `ALREADY_DECIDED` | Action already APPROVED or BLOCKED (audit row is immutable) |
+| 501 | `NOT_IMPLEMENTED` | The AI engine is not connected yet and there is no stored investigation to replay |
 | 500 | `INTERNAL` | Anything else |
 
 ## 2. TypeScript types
@@ -209,6 +210,8 @@ interface InvestigateResponse {
 ```
 
 Rules:
+- **Engine not connected yet (until the AI engine is wired in):** if the incident already has an investigation (e.g. `INV-101`), the server replays it with status `200` and an `X-Engine: replay` response header, and ignores `forceFallback`. If there is none, it returns `501 NOT_IMPLEMENTED`.
+- **Engine connected:** every call runs a new investigation and returns `201`.
 - If Gemini fails after bounded backoff, the server falls back automatically and returns `provider: "NON_AI_FALLBACK"` (still `201`).
 - If an abstention trigger fires (Blueprint 6.1), `status` is `INSUFFICIENT_EVIDENCE`, `rootCauseService` is `null`, and `actions` is `[]`.
 - Otherwise `status` is `HYPOTHESIS`.
@@ -229,7 +232,7 @@ interface ReviewResponse {
 }
 ```
 
-`CONFIRM` sets `CONFIRMED`, `REJECT` sets `REJECTED`; both set `reviewedBy` and `reviewedAt`. Only allowed while status is `HYPOTHESIS`, otherwise `409 INVALID_STATE`. Errors: `400`, `404`.
+`CONFIRM` sets `CONFIRMED`, `REJECT` sets `REJECTED`; both set `reviewedBy` and `reviewedAt`. Reviewing does **not** change the incident's `status`. Only allowed while status is `HYPOTHESIS`, otherwise `409 INVALID_STATE`. Errors: `400`, `404`.
 
 ### 3.5 `POST /api/actions/:id/decide`
 
@@ -254,7 +257,7 @@ interface DecideResponse {
 
 ### 3.6 `GET /api/evaluations`
 
-Response `200`: `EvaluationRun[]` ordered by `scenarioId`, then `mode`, then `runIndex`. Mock: `client/src/mock/evaluations.json`.
+Response `200`: `EvaluationRun[]` ordered by scenario number (`S1`, `S2`, ... `S10`), then `mode` (`TRACEGUARD`, `RAW_LOG_GEMINI`, `RULE_HEURISTIC`), then `runIndex`. Real rows only: **an empty array means no benchmark has been run yet**, and the server never substitutes the mock. The UI should show an empty state (or load `client/src/mock/evaluations.json` itself, clearly labelled as illustrative). Mock: `client/src/mock/evaluations.json`.
 
 Aggregates are computed on the client (pure functions in `/client/src`, Member 4) per `mode`:
 
