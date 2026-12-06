@@ -1,13 +1,22 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { Router, type ErrorRequestHandler, type Response } from 'express';
+import { Router, type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
+import { isIncidentId, sortEvaluationRuns } from './helpers';
 
 type InvestigationWithCitations = Prisma.InvestigationGetPayload<{
   include: { citations: true };
 }>;
 
-type InvestigationEngine = (incidentId: string) => Promise<void>;
+/**
+ * The AI engine (owner: Dharmendra) runs the investigation and stores it (investigation, citations,
+ * proposed actions) in the database for `incidentId`. `forceFallback` is the demo switch: skip Gemini
+ * and use NON_AI_FALLBACK.
+ */
+export type InvestigationEngine = (
+  incidentId: string,
+  options: { forceFallback: boolean },
+) => Promise<void>;
+
+const citationsInOrder = { citations: { orderBy: { id: 'asc' as const } } };
 
 const notFound = (res: Response, message: string) =>
   res.status(404).json({ error: { code: 'NOT_FOUND', message } });
@@ -65,6 +74,10 @@ function isImmutableActionTriggerError(error: unknown): boolean {
   return /actions row \d+ is immutable once (APPROVED|BLOCKED)/i.test(message);
 }
 
+export const notFoundHandler: RequestHandler = (_request, response) => {
+  response.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
+};
+
 export const errorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
   if (isRecord(error) && error.status === 400 && error.type === 'entity.parse.failed') {
     response.status(400).json({
@@ -90,7 +103,7 @@ export function createApiRouter(
       orderBy: { startedAt: 'desc' },
       include: {
         investigations: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: { id: 'desc' },
           take: 1,
           select: { status: true },
         },
@@ -106,14 +119,17 @@ export function createApiRouter(
   });
 
   router.get('/incidents/:id', async (request, response) => {
+    if (!isIncidentId(request.params.id)) {
+      return validationError(response, 'Invalid incident id format');
+    }
     const incident = await prisma.incident.findUnique({
       where: { id: request.params.id },
       include: {
-        evidence: { orderBy: { timestamp: 'asc' } },
+        evidence: { orderBy: [{ timestamp: 'asc' }, { id: 'asc' }] },
         investigations: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: { id: 'desc' },
           take: 1,
-          include: { citations: true },
+          include: citationsInOrder,
         },
         actions: { orderBy: { createdAt: 'asc' } },
       },
@@ -135,6 +151,16 @@ export function createApiRouter(
   });
 
   router.post('/incidents/:id/investigate', async (request, response) => {
+    if (!isIncidentId(request.params.id)) {
+      return validationError(response, 'Invalid incident id format');
+    }
+
+    const body: unknown = request.body ?? {};
+    if (!isRecord(body) || (body.forceFallback !== undefined && typeof body.forceFallback !== 'boolean')) {
+      return validationError(response, 'forceFallback must be a boolean');
+    }
+    const forceFallback = body.forceFallback === true;
+
     const incident = await prisma.incident.findUnique({
       where: { id: request.params.id },
     });
@@ -143,45 +169,44 @@ export function createApiRouter(
     const findLatest = () =>
       prisma.investigation.findFirst({
         where: { incidentId: incident.id },
-        orderBy: { createdAt: 'desc' },
-        include: { citations: true },
+        orderBy: { id: 'desc' },
+        include: citationsInOrder,
       });
 
-    let investigation = await findLatest();
-    if (investigation) {
+    const respondWith = async (investigation: InvestigationWithCitations, status: 200 | 201) => {
       const actions = await prisma.action.findMany({
         where: { investigationId: investigation.id },
-        orderBy: { createdAt: 'asc' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
-      return response.status(200).json({
+      return response.status(status).json({
         investigation: serializeInvestigation(investigation),
         actions: actions.map(serializeAction),
       });
-    }
+    };
 
+    // No engine wired yet: replay the stored investigation (e.g. INV-101) so the whole UI flow
+    // works. This ignores forceFallback; the X-Engine header tells the client it was a replay.
     if (!investigationEngine) {
+      const existing = await findLatest();
+      if (existing) {
+        response.setHeader('X-Engine', 'replay');
+        return respondWith(existing, 200);
+      }
       return response.status(501).json({
         error: {
-          code: 'AI_ENGINE_NOT_WIRED',
+          code: 'NOT_IMPLEMENTED',
           message: 'AI investigation engine pending integration from /server/src/ai',
         },
       });
     }
 
-    await investigationEngine(incident.id);
-    investigation = await findLatest();
-    if (!investigation) {
+    // Engine wired: every call runs a NEW investigation (contract: 201).
+    await investigationEngine(incident.id, { forceFallback });
+    const created = await findLatest();
+    if (!created) {
       throw new Error('Investigation engine completed without storing an investigation');
     }
-
-    const actions = await prisma.action.findMany({
-      where: { investigationId: investigation.id },
-      orderBy: { createdAt: 'asc' },
-    });
-    return response.status(201).json({
-      investigation: serializeInvestigation(investigation),
-      actions: actions.map(serializeAction),
-    });
+    return respondWith(created, 201);
   });
 
   router.post('/investigations/:id/review', async (request, response) => {
@@ -208,7 +233,7 @@ export function createApiRouter(
     const updated = await prisma.$transaction(async (transaction) => {
       const existing = await transaction.investigation.findUnique({
         where: { id: investigationId },
-        select: { id: true, incidentId: true, status: true },
+        select: { id: true, status: true },
       });
       if (!existing) return { kind: 'not-found' as const };
       if (existing.status !== 'HYPOTHESIS') return { kind: 'invalid-state' as const };
@@ -224,14 +249,9 @@ export function createApiRouter(
       });
       if (result.count !== 1) return { kind: 'invalid-state' as const };
 
-      await transaction.incident.update({
-        where: { id: existing.incidentId },
-        data: { status: decision === 'CONFIRM' ? 'RESOLVED' : 'INVESTIGATING' },
-      });
-
       const investigation = await transaction.investigation.findUnique({
         where: { id: investigationId },
-        include: { citations: true },
+        include: citationsInOrder,
       });
       if (!investigation) return { kind: 'not-found' as const };
       return { kind: 'updated' as const, investigation };
@@ -307,16 +327,10 @@ export function createApiRouter(
   });
 
   router.get('/evaluations', async (_request, response) => {
-    const evaluations = await prisma.evaluationRun.findMany({
-      orderBy: [{ scenarioId: 'asc' }, { mode: 'asc' }, { runIndex: 'asc' }],
-    });
-
-    if (evaluations.length > 0) return response.json(evaluations);
-
-    const mockPath = join(process.cwd(), 'client', 'src', 'mock', 'evaluations.json');
-    const mockEvaluations: unknown = JSON.parse(readFileSync(mockPath, 'utf8'));
-    response.setHeader('X-Data-Source', 'illustrative-mock');
-    return response.json(mockEvaluations);
+    // Real rows only. Never substitute the illustrative mock here: an empty table means
+    // "no benchmark has been run yet", and the UI shows that state itself.
+    const runs = await prisma.evaluationRun.findMany();
+    response.json(sortEvaluationRuns(runs));
   });
 
   return router;
