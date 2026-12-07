@@ -1,30 +1,22 @@
 # Each path has an owner. Turn on "Require review from Code Owners" in branch protection for main.
-# TODO: set Member 4's real GitHub handle
 
-# Backend, sandbox and database
-/sandbox/                                   @anandrajput0210
-/prisma/                                    @anandrajput0210
-/server/src/api/                            @anandrajput0210
+# Member 2 — Backend, PostgreSQL/Prisma, microservices, scripts
+/backend/                                   @anandrajput0210
+/microservices/                             @anandrajput0210
+/scripts/                                   @anandrajput0210
 /docker-compose.yml                         @anandrajput0210
 
-# AI engine, verifier and evaluation
-/server/src/ai/                             @Dharmendraa-yadav
-/eval/                                      @Dharmendraa-yadav
+# Member 3 — AI investigation engine and evaluation
+/backend/src/ai/                            @Dharmendraa-yadav
+/evaluation/                                @Dharmendraa-yadav
 
-# Frontend Part A: incident and approval flow
-/client/src/api/                            @Pratham-webs
-/client/src/components/incident/            @Pratham-webs
-/client/src/pages/IncidentPage.tsx          @Pratham-webs
+# Member 1 — Frontend
+/frontend/                                  @Pratham-webs
 
-# Frontend Part B: evidence inspector, charts, benchmark view (Member 4)
-/client/src/components/evidence/            @MEMBER4_HANDLE
-/client/src/components/charts/              @MEMBER4_HANDLE
-/client/src/pages/BenchmarkPage.tsx          @MEMBER4_HANDLE
-
-# Shared contracts and docs: changes need the people on both sides of the contract
+# Shared contracts and docs
 /docs/                                      @anandrajput0210 @Dharmendraa-yadav @Pratham-webs
-/client/src/mock/                           @Pratham-webs @Dharmendraa-yadav
 
 # Repo-level files
 /.github/                                   @anandrajput0210
 /README.md                                  @anandrajput0210
+/package.json                               @anandrajput0210
