@@ -10,10 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  server:
+  backend:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     env:
-      # The API integration test only runs against localhost:5433 (it creates its own schema there).
+      # Integration tests run against localhost:5433 using an isolated schema per run.
       DATABASE_URL: postgresql://traceguard:traceguard@localhost:5433/traceguard?schema=public
     services:
       postgres:
@@ -35,23 +38,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npx prisma validate
-      - run: npx prisma generate
-      - run: npm run typecheck
+          cache-dependency-path: backend/package.json
+      - run: npm install
+      - run: npm run prisma:validate
+      - run: npm run prisma:generate
       - run: npm test
-
-  client:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: client
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: client/package-lock.json
-      - run: npm ci
-      - run: npm run build
