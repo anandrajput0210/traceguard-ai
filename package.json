@@ -2,43 +2,32 @@
   "name": "traceguard-ai",
   "version": "1.0.0",
   "description": "Find the cause. Show the evidence. Keep humans in control.",
-  "main": "index.js",
+  "type": "module",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "vitest run",
-    "server:dev": "tsx watch server/src/index.ts",
-    "typecheck": "tsc --noEmit -p server/tsconfig.json",
-    "server:live": "tsx watch server/src/index.ts --ingest"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "test": "npm --prefix backend test",
+    "backend:install": "npm --prefix backend install",
+    "backend:dev": "npm --prefix backend run dev",
+    "backend:live": "npm --prefix backend run dev:live",
+    "backend:start": "npm --prefix backend start",
+    "prisma:validate": "npm --prefix backend run prisma:validate",
+    "prisma:generate": "npm --prefix backend run prisma:generate",
+    "prisma:migrate": "npm --prefix backend run prisma:migrate",
+    "prisma:seed": "npm --prefix backend run prisma:seed -- --with-investigation",
+    "start:all": "node scripts/start-all.js",
+    "traffic": "node scripts/generate-traffic.js",
+    "fault:inject": "node scripts/inject-fault.js fault1",
+    "fault:reset": "node scripts/reset-sandbox.js"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/anandrajput0210/traceguard-ai.git"
   },
-  "keywords": [],
-  "author": "",
   "license": "ISC",
-  "type": "commonjs",
   "bugs": {
     "url": "https://github.com/anandrajput0210/traceguard-ai/issues"
   },
-  "homepage": "https://github.com/anandrajput0210/traceguard-ai#readme",
-  "dependencies": {
-    "@prisma/client": "^6.19.0"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "cors": "^2.8.6",
-    "express": "^5.3.0",
-    "prisma": "^6.19.0",
-    "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
-    "vitest": "^5.1.2"
-  }
+  "homepage": "https://github.com/anandrajput0210/traceguard-ai#readme"
 }

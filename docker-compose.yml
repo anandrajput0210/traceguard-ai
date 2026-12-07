@@ -1,4 +1,4 @@
-# Local dev stack: TraceGuard's Postgres plus the sandbox (the fault-injection testbed, not the product).
+# Local dev stack: TraceGuard's Postgres plus the three microservices and traffic generator.
 services:
   postgres:
     image: postgres:16
@@ -18,10 +18,10 @@ services:
       timeout: 3s
       retries: 10
 
-  # ---- Sandbox: Order -> Inventory / Payment (see sandbox/README.md) ----
+  # ---- Microservices: Order -> Inventory / Payment ----
   order-service:
-    build: ./sandbox
-    command: ["node", "services/order.mjs"]
+    build: ./microservices
+    command: ["node", "order-service/src/server.js"]
     restart: unless-stopped
     environment:
       PORT: "4001"
@@ -34,8 +34,8 @@ services:
       - inventory-service
 
   payment-service:
-    build: ./sandbox
-    command: ["node", "services/payment.mjs"]
+    build: ./microservices
+    command: ["node", "payment-service/src/server.js"]
     restart: unless-stopped
     environment:
       PORT: "4002"
@@ -43,19 +43,21 @@ services:
       - "4002:4002"
 
   inventory-service:
-    build: ./sandbox
-    command: ["node", "services/inventory.mjs"]
+    build: ./microservices
+    command: ["node", "inventory-service/src/server.js"]
     restart: unless-stopped
     environment:
       PORT: "4003"
     ports:
       - "4003:4003"
 
-  # Steady checkout traffic so there is always telemetry. Stop it with: docker compose stop loadgen
+  # Steady checkout traffic so there is always telemetry. Stop with: docker compose stop loadgen
   loadgen:
-    build: ./sandbox
-    command: ["node", "loadgen.mjs"]
+    image: node:22-alpine
+    command: ["node", "/scripts/generate-traffic.js"]
     restart: unless-stopped
+    volumes:
+      - ./scripts:/scripts:ro
     environment:
       ORDER_URL: http://order-service:4001
       LOAD_RPS: "12"

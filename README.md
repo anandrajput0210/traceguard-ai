@@ -6,36 +6,44 @@ Evidence-grounded AI incident investigation for cloud-native systems. Team Aethe
 
 Read first: [`docs/TraceGuard_AI_Blueprint_v1.3.1.pdf`](docs/TraceGuard_AI_Blueprint_v1.3.1.pdf) and [`docs/contracts.md`](docs/contracts.md).
 
-## Quick start
+## Quick start (Backend & Microservices)
 
 ```bash
 cp .env.example .env
+cp backend/.env.example backend/.env
 docker compose up -d postgres
-npm install
-npx prisma migrate deploy
-npx prisma db seed -- --with-investigation
+npm --prefix backend install
+npm run prisma:generate
+npm run prisma:migrate
+npm run prisma:seed
 ```
 
-Postgres is exposed on host port 5433.
+Postgres is exposed on host port `5433`.
+
+Start the microservices and backend ingestion locally:
+
+```bash
+npm run start:all          # starts inventory, payment, and order microservices
+npm run backend:live       # starts Express API + telemetry ingestion/clustering
+npm run traffic            # generates steady checkout traffic
+npm run fault:inject       # injects Fault 1 (payment.db.pool_max 20 -> 2)
+npm run fault:reset        # restores healthy microservice defaults
+```
 
 ## Database
 
-Migrations in prisma/migrations are the source of truth, including ID sequences and the audit trigger.
+Migrations in `backend/prisma/migrations` are the source of truth, including ID sequences (`LOG-1000+`, `METRIC-1000+`, `CHANGE-1000+`) and the append-only action audit trigger.
 
-## Ownership (enforced by `.github/CODEOWNERS`)
+## Team Ownership
 
-| Owner | Area |
-|---|---|
-| @anandrajput0210 | `/sandbox`, `/prisma`, `/server/src/api`, `docker-compose.yml` |
-| @Dharmendraa-yadav | `/server/src/ai`, `/eval` |
-| @Pratham-webs | `/client/src/api`, `/client/src/components/incident`, `/client/src/pages/IncidentPage.tsx` |
-| Member 4 | `/client/src/components/evidence`, `/client/src/components/charts`, `/client/src/pages/BenchmarkPage.tsx` |
-| Shared | `/docs`, `/client/src/mock/inc-001.json` |
-
-Edit only your own folders. Anything shared (schema, contracts, mock) goes through a PR that the other side approves.
+| Role | Owner | Primary Folders |
+|---|---|---|
+| Member 1 — Frontend | `@Pratham-webs` | `frontend/` |
+| Member 2 — Backend | `@anandrajput0210` | `backend/` (excluding `backend/src/ai/`), `microservices/`, `scripts/` |
+| Member 3 — AI & Evaluation | `@Dharmendraa-yadav` | `backend/src/ai/`, `evaluation/` |
+| Shared | All | `docs/` |
 
 ## Workflow
 
-- `main` is protected. Work on a branch (`feat/<area>-<thing>`), open a PR, get one review, merge small and often.
+- `main` is protected. Work on a branch (`feat/<area>-<thing>`), open a PR, get one review, and merge small and often.
 - Never commit `.env` or any API key.
-- Milestones: schema + mock frozen by 5 Dec; demo freeze 11 Dec; feature freeze 25 Dec; finale 28-29 Dec.
