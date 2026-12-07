@@ -1,0 +1,172 @@
+import http from 'node:http';
+import { HttpError, logStructured, readJson, send } from './logger.js';
+import { getTraceId } from './trace-context.js';
+
+const CAP = 20000;
+
+/**
+ * Keeps an in-memory ring buffer of logs, metrics, and config change events for `GET /telemetry`.
+ */
+export function createTelemetry(service) {
+  let seq = 0;
+  const logs = [];
+  const metrics = [];
+  const changes = [];
+  const stamp = () => new Date().toISOString();
+  const store = (list, record) => {
+    record.seq = ++seq;
+    list.push(record);
+    if (list.length > CAP) list.shift();
+    return record;
+  };
+
+  return {
+    log(level, logger, message, extra = {}) {
+      const record = store(logs, { timestamp: stamp(), service, level, logger, message, ...extra });
+      logStructured(record);
+    },
+    metric(metric, unit, value, extra = {}) {
+      store(metrics, { timestamp: stamp(), service, metric, unit, value, ...extra });
+    },
+    change(change) {
+      const record = store(changes, { timestamp: stamp(), service, ...change });
+      logStructured({ ...record, level: 'INFO', logger: 'config.change' });
+      return record;
+    },
+    snapshot(since = 0) {
+      const after = (list) => list.filter((r) => r.seq > since);
+      return {
+        service,
+        now: stamp(),
+        cursor: seq,
+        logs: after(logs),
+        metrics: after(metrics),
+        changes: after(changes),
+      };
+    },
+  };
+}
+
+/**
+ * Runtime config store per microservice; every change emits a CHANGE telemetry event.
+ */
+export function createConfig(defaults, telemetry) {
+  const values = { ...defaults };
+  const listeners = [];
+
+  return {
+    get: (key) => values[key],
+    all: () => ({ ...values }),
+    onChange: (fn) => listeners.push(fn),
+    set(key, value, { author, rolloutId } = {}) {
+      if (!(key in values)) throw new HttpError(400, `Unknown config key: ${key}`);
+      const oldValue = values[key];
+      if (typeof value !== typeof oldValue) {
+        throw new HttpError(400, `${key} must be a ${typeof oldValue}`);
+      }
+      if (typeof value === 'number') {
+        const min = key.endsWith('_max') ? 1 : 0;
+        if (!Number.isFinite(value) || value < min) {
+          throw new HttpError(400, `${key} must be a number >= ${min}`);
+        }
+      }
+      if (Object.is(oldValue, value)) return null;
+      values[key] = value;
+      const event = telemetry.change({
+        changeType: key.startsWith('enable_') ? 'feature_flag' : 'config',
+        key,
+        oldValue,
+        newValue: value,
+        author: author ?? 'unknown',
+        rolloutId: rolloutId ?? null,
+      });
+      for (const fn of listeners) fn(key, value, oldValue);
+      return event;
+    },
+  };
+}
+
+/**
+ * Shared HTTP microservice shell providing `/health`, `/telemetry`, and `/admin/config`.
+ */
+export function createService({ name, port, defaults, routes, onSample, intervalMs = 5000 }) {
+  const telemetry = createTelemetry(name);
+  const config = createConfig(defaults, telemetry);
+  const ctx = { name, telemetry, config };
+  let window = { requests: 0, errors: 0, latencies: [] };
+
+  const record = (ms, status) => {
+    window.requests += 1;
+    if (status >= 500) window.errors += 1;
+    window.latencies.push(ms);
+  };
+
+  function sample() {
+    const secs = intervalMs / 1000;
+    const sorted = [...window.latencies].sort((a, b) => a - b);
+    const p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : 0;
+    telemetry.metric('request_rate', 'per_s', Math.round((window.requests / secs) * 10) / 10);
+    telemetry.metric(
+      'error_rate',
+      'percent',
+      window.requests ? Math.round((window.errors / window.requests) * 1000) / 10 : 0,
+      { threshold: 5 },
+    );
+    telemetry.metric('p95_latency_ms', 'ms', Math.round(p95), { threshold: 1000 });
+    onSample?.({ telemetry, config, secs });
+    window = { requests: 0, errors: 0, latencies: [] };
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const key = `${req.method} ${url.pathname}`;
+    const business = Object.hasOwn(routes, key);
+    const started = performance.now();
+    try {
+      if (key === 'GET /health') return send(res, 200, { status: 'ok', service: name });
+      if (key === 'GET /telemetry') {
+        return send(res, 200, telemetry.snapshot(Number(url.searchParams.get('since')) || 0));
+      }
+      if (key === 'GET /admin/config') return send(res, 200, config.all());
+      if (key === 'POST /admin/config') {
+        const body = await readJson(req);
+        if (typeof body.key !== 'string' || !('value' in body)) {
+          throw new HttpError(400, 'Body must be { key, value, author?, rolloutId? }');
+        }
+        const event = config.set(body.key, body.value, {
+          author: body.author,
+          rolloutId: body.rolloutId,
+        });
+        return send(res, 200, { changed: event !== null, event, config: config.all() });
+      }
+      if (!business) throw new HttpError(404, 'Route not found');
+
+      const body = req.method === 'POST' ? await readJson(req) : {};
+      const traceId = getTraceId(req.headers);
+      const result = await routes[key]({ body, traceId, query: url.searchParams, ctx });
+      record(performance.now() - started, result.status);
+      res.setHeader('x-trace-id', traceId);
+      return send(res, result.status, result.body);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (business) record(performance.now() - started, status);
+      if (!(err instanceof HttpError)) {
+        telemetry.log('ERROR', `${name}.server`, `Unhandled error: ${err?.message ?? err}`);
+      }
+      return send(res, status, { error: err instanceof HttpError ? err.message : 'Internal error' });
+    }
+  }
+
+  return {
+    telemetry,
+    config,
+    listen() {
+      const server = http.createServer(handle);
+      setInterval(sample, intervalMs).unref();
+      server.listen(port, () =>
+        telemetry.log('INFO', `${name}.server`, `${name} listening on port ${port}`),
+      );
+      return server;
+    },
+  };
+}
