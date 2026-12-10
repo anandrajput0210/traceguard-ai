@@ -28,7 +28,8 @@ export function createPaymentHandlers(pool) {
         }
 
         try {
-          await sleep(randomBetween(150, 350));
+          // the connection is held while waiting for the (possibly slow) payment gateway
+          await sleep(config.get('payment.gateway.latency_ms') + randomBetween(150, 350));
           const paymentId = `pay-${randomBytes(3).toString('hex')}`;
           telemetry.log('INFO', 'payment.api', `payment authorized ${paymentId}`, {
             traceId,

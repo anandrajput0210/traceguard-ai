@@ -4,6 +4,23 @@ import { runClusterTick } from './incident.service.js';
 
 const SERIES_LENGTH = 12;
 const BREACH_REINGEST_MS = 60_000;
+/** Repeats of the same log line are merged into one evidence row for this long, then a new row starts. */
+export const MERGE_WINDOW_MS = 2 * 60_000;
+
+/**
+ * Merges a later batch of the same log line into an existing row's payload (pure).
+ */
+export function mergeLogPayload(existing, incoming) {
+  const traceIds = [...new Set([...(existing.traceIds ?? []), ...(incoming.traceIds ?? [])])].slice(0, 5);
+  return {
+    ...existing,
+    occurrences: (Number(existing.occurrences) || 1) + (Number(incoming.occurrences) || 1),
+    lastSeenAt: incoming.lastSeenAt ?? existing.lastSeenAt,
+    traceIds,
+    sourceSeq: Math.max(Number(existing.sourceSeq) || 0, Number(incoming.sourceSeq) || 0),
+  };
+}
+
 const formatUnit = (u) => (u === 'percent' ? '%' : typeof u === 'string' ? ` ${u}` : '');
 
 export const newNormalizeState = () => ({
@@ -43,10 +60,11 @@ export function normalizeSnapshot(snap, state) {
     }
   }
 
-  for (const g of groups.values()) {
+  for (const [key, g] of groups) {
     const { seq: _seq, timestamp, service: _s, level, logger, message, traceId, ...extra } = g.first;
     out.push({
       type: 'LOG',
+      groupKey: `${snap.service}|${key}`,
       service: snap.service,
       traceId: typeof traceId === 'string' ? traceId : null,
       timestamp: new Date(timestamp),
@@ -116,7 +134,7 @@ async function resumeCursor(prisma, service) {
 /**
  * Polls one microservice target once and persists any new evidence items.
  */
-export async function pollTargetOnce(prisma, target, state, cursors, down) {
+export async function pollTargetOnce(prisma, target, state, cursors, down, open = new Map()) {
   if (!cursors.has(target.name)) cursors.set(target.name, await resumeCursor(prisma, target.name));
   const since = cursors.get(target.name) ?? 0;
 
@@ -142,10 +160,41 @@ export async function pollTargetOnce(prisma, target, state, cursors, down) {
   }
 
   const drafts = normalizeSnapshot({ ...snap, service: target.name }, state);
-  if (drafts.length > 0) {
+  let created = 0;
+  let merged = 0;
+  const plain = [];
+  for (const d of drafts) {
+    if (d.type !== 'LOG' || !d.groupKey) {
+      plain.push(d);
+      continue;
+    }
+    // Repeats of the same log line extend the open row instead of adding one every poll.
+    const prev = open.get(d.groupKey);
+    if (prev && d.timestamp.getTime() - prev.startMs <= MERGE_WINDOW_MS) {
+      const payload = mergeLogPayload(prev.payload, d.payload);
+      await prisma.evidenceItem.update({ where: { id: prev.id }, data: { payload } });
+      prev.payload = payload;
+      merged += 1;
+    } else {
+      const row = await prisma.evidenceItem.create({
+        data: {
+          // id is left empty on purpose: the database trigger mints LOG-1000+
+          type: d.type,
+          service: d.service,
+          traceId: d.traceId,
+          timestamp: d.timestamp,
+          summary: d.summary,
+          payload: d.payload,
+        },
+      });
+      open.set(d.groupKey, { id: row.id, startMs: d.timestamp.getTime(), payload: d.payload });
+      created += 1;
+    }
+  }
+  if (plain.length > 0) {
     await prisma.evidenceItem.createMany({
-      data: drafts.map((d) => ({
-        // id is left empty on purpose: the database trigger mints LOG-1000+, METRIC-1000+, CHANGE-1000+
+      data: plain.map((d) => ({
+        // id is left empty on purpose: the database trigger mints METRIC-1000+, CHANGE-1000+
         type: d.type,
         service: d.service,
         traceId: d.traceId,
@@ -154,11 +203,12 @@ export async function pollTargetOnce(prisma, target, state, cursors, down) {
         payload: d.payload,
       })),
     });
-    console.log(`[ingest] ${target.name}: +${drafts.length} evidence (${drafts.map((d) => d.type[0]).join('')})`);
+    created += plain.length;
   }
+  if (created + merged > 0) console.log(`[ingest] ${target.name}: +${created} new, ${merged} merged`);
 
   cursors.set(target.name, snap.cursor);
-  return { service: target.name, ok: true, ingested: drafts.length, cursor: snap.cursor };
+  return { service: target.name, ok: true, ingested: created, merged, cursor: snap.cursor };
 }
 
 /**
@@ -168,6 +218,7 @@ export function startPoller(prisma, targets = defaultTargets(), intervalMs = env
   const state = newNormalizeState();
   const cursors = new Map();
   const down = new Set();
+  const open = new Map(); // newest evidence row per log group, so repeats merge into it
   let busy = false;
 
   const timer = setInterval(async () => {
@@ -175,7 +226,7 @@ export function startPoller(prisma, targets = defaultTargets(), intervalMs = env
     busy = true;
     try {
       for (const target of targets) {
-        await pollTargetOnce(prisma, target, state, cursors, down);
+        await pollTargetOnce(prisma, target, state, cursors, down, open);
       }
     } catch (err) {
       console.error('[ingest] poll failed', err);
