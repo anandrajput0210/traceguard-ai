@@ -4,7 +4,7 @@ import { alreadyDecided, invalidState, isRecord, notFound, validationError } fro
 /**
  * Creates Express handlers for action approval and rejection decisions.
  */
-export function createApprovalController(prisma) {
+export function createApprovalController(prisma, { executor } = {}) {
   return {
     async decideAction(request, response) {
       const body = request.body;
@@ -35,6 +35,11 @@ export function createApprovalController(prisma) {
       }
       if (result.kind === 'invalid-state') {
         return invalidState(response, 'Action can only be approved after investigation is CONFIRMED');
+      }
+      // Closing the loop: an approved action is executed; the outcome is reported next to the (immutable) action.
+      if (executor && body.decision === 'APPROVE') {
+        const execution = await executor(result.action, body.decidedBy.trim());
+        return response.json({ action: result.action, execution });
       }
       return response.json({ action: result.action });
     },

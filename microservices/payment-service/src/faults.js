@@ -1,6 +1,7 @@
 export const paymentFaultDefaults = {
   'payment.db.pool_max': 20,
   'payment.db.acquire_timeout_ms': 5000,
+  'payment.gateway.latency_ms': 0,
 };
 
 /**

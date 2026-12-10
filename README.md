@@ -30,6 +30,12 @@ npm run fault:inject       # injects Fault 1 (payment.db.pool_max 20 -> 2)
 npm run fault:reset        # restores healthy microservice defaults
 ```
 
+One-command demo (needs the microservices, traffic and `npm run backend:live` running; see [`docs/DEMO_GUIDE.md`](docs/DEMO_GUIDE.md)):
+
+```bash
+npm run demo -- --fault=fault1 --approve   # fault1..fault5; --approve also applies the fix and waits for RESOLVED
+```
+
 ## Database
 
 Migrations in `backend/prisma/migrations` are the source of truth, including ID sequences (`LOG-1000+`, `METRIC-1000+`, `CHANGE-1000+`) and the append-only action audit trigger.

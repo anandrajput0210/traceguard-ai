@@ -4,5 +4,5 @@ import { resetAllFaults } from './inject-fault.js';
 
 resetAllFaults().catch((err) => {
   console.error(err.message);
-  process.exit(1);
+  process.exitCode = 1;
 });

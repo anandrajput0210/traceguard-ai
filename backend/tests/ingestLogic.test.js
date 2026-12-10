@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planClustering } from '../src/services/incident.service.js';
-import { newNormalizeState, normalizeSnapshot } from '../src/services/telemetry.service.js';
+import { mergeLogPayload, newNormalizeState, normalizeSnapshot } from '../src/services/telemetry.service.js';
 import { nextIncidentId } from '../src/utils/id.js';
 
 const at = (s) => new Date(`2026-12-06T10:${s}.000Z`);
@@ -137,7 +137,7 @@ describe('planClustering', () => {
     expect(plan.draft.detectedAt).toEqual(now);
     expect(plan.draft.severity).toBe('P1');
     expect(plan.draft.blastRadius).toBe('order-service, payment-service');
-    expect(plan.draft.alertCount).toBe(41);
+    expect(plan.draft.alertCount).toBe(3); // 2 error groups + 1 latency breach (distinct signals, not raw log lines)
     expect(plan.evidenceIds).toContain(change.id);
   });
 
@@ -150,7 +150,7 @@ describe('planClustering', () => {
     const flag = row('CHANGE', 'order-service', '01:55', { key: 'enable_promo_banner' });
     const active = { id: 'INC-002', startedAt: at('01:05'), lastEvidenceAt: at('01:58') };
     const plan = planClustering([flag, err('order-service', '01:59', 4)], active, now);
-    expect(plan).toMatchObject({ action: 'attach', incidentId: 'INC-002', newAlerts: 4 });
+    expect(plan).toMatchObject({ action: 'attach', incidentId: 'INC-002', newAlerts: 1 });
   });
 
   it('starts a new incident once the previous one has been quiet for over 5 minutes', () => {
@@ -170,5 +170,23 @@ describe('nextIncidentId', () => {
     expect(nextIncidentId([])).toBe('INC-002');
     expect(nextIncidentId(['INC-001'])).toBe('INC-002');
     expect(nextIncidentId(['INC-001', 'INC-002', 'INC-007'])).toBe('INC-008');
+  });
+});
+
+describe('log merging', () => {
+  it('gives LOG drafts a groupKey that ignores numbers, so repeats can be merged', () => {
+    const log = (seq, message) => ({ seq, timestamp: iso('00:01'), service: 'payment-service', level: 'ERROR', logger: 'x', message, traceId: `t${seq}` });
+    const a = normalizeSnapshot(snapshot({ logs: [log(1, 'waiting=6')] }), newNormalizeState());
+    const b = normalizeSnapshot(snapshot({ logs: [log(9, 'waiting=12')] }), newNormalizeState());
+    expect(a[0].groupKey).toBe(b[0].groupKey);
+  });
+
+  it('mergeLogPayload adds occurrences, keeps max seq, updates lastSeenAt and caps traceIds at 5', () => {
+    const merged = mergeLogPayload(
+      { occurrences: 3, lastSeenAt: 'a', traceIds: ['1', '2', '3'], sourceSeq: 10, level: 'ERROR' },
+      { occurrences: 4, lastSeenAt: 'b', traceIds: ['3', '4', '5', '6'], sourceSeq: 25 },
+    );
+    expect(merged).toMatchObject({ occurrences: 7, lastSeenAt: 'b', sourceSeq: 25, level: 'ERROR' });
+    expect(merged.traceIds).toEqual(['1', '2', '3', '4', '5']);
   });
 });
