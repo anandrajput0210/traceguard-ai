@@ -58,6 +58,16 @@ export function createConfig(defaults, telemetry) {
     get: (key) => values[key],
     all: () => ({ ...values }),
     onChange: (fn) => listeners.push(fn),
+    /**
+     * Changes a value WITHOUT recording a CHANGE event (simulates an undocumented hotfix or config drift).
+     */
+    setSilent(key, value) {
+      if (!(key in values)) throw new HttpError(400, `Unknown config key: ${key}`);
+      if (typeof value !== typeof values[key]) throw new HttpError(400, `${key} must be a ${typeof values[key]}`);
+      const oldValue = values[key];
+      values[key] = value;
+      for (const fn of listeners) fn(key, value, oldValue);
+    },
     set(key, value, { author, rolloutId } = {}) {
       if (!(key in values)) throw new HttpError(400, `Unknown config key: ${key}`);
       const oldValue = values[key];
@@ -138,6 +148,13 @@ export function createService({ name, port, defaults, routes, onSample, interval
           rolloutId: body.rolloutId,
         });
         return send(res, 200, { changed: event !== null, event, config: config.all() });
+      }
+      if (key === 'POST /admin/chaos') {
+        // Sandbox-only: change config without a CHANGE event, to model an undocumented change.
+        const body = await readJson(req);
+        if (typeof body.key !== 'string' || !('value' in body)) throw new HttpError(400, 'Body must be { key, value }');
+        config.setSilent(body.key, body.value);
+        return send(res, 200, { changed: true, silent: true, config: config.all() });
       }
       if (!business) throw new HttpError(404, 'Route not found');
 
