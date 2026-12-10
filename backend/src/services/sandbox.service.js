@@ -1,3 +1,4 @@
+import { DECOY, RESETS, RESET_AUTHOR, SCENARIOS, applyStep } from '../../../microservices/shared/scenarios.js';
 import { env } from '../config/env.js';
 
 /**
@@ -23,67 +24,31 @@ export async function getSandboxStatus() {
  * Updates a runtime config key on a microservice via `POST /admin/config`.
  */
 export async function setServiceConfig(service, { key, value, author, rolloutId }) {
-  const baseUrl = env.serviceUrls[service];
-  if (!baseUrl) {
-    throw new Error(`Unknown microservice: ${service}`);
-  }
-  const res = await fetch(`${baseUrl}/admin/config`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ key, value, author, rolloutId }),
-    signal: AbortSignal.timeout(3000),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error ?? `HTTP ${res.status}`);
-    err.status = res.status;
-    throw err;
-  }
-  return data;
+  if (!env.serviceUrls[service]) throw new Error(`Unknown microservice: ${service}`);
+  return applyStep(env.serviceUrls, { service, key, value, author, rolloutId });
 }
 
 /**
- * Injects Fault 1 (`payment.db.pool_max` 20 -> 2, optionally followed by a decoy flag).
+ * Injects one of the fault scenarios (fault1..fault5), optionally followed by the decoy flag change.
  */
 export async function injectFault({ fault = 'fault1', includeDecoy = false } = {}) {
-  if (fault !== 'fault1') {
-    const err = new Error(`Unsupported fault scenario: ${fault}`);
+  const scenario = SCENARIOS[fault];
+  if (!scenario) {
+    const err = new Error(`Unsupported fault scenario: ${fault} (use ${Object.keys(SCENARIOS).join(', ')})`);
     err.status = 400;
     throw err;
   }
-  const primary = await setServiceConfig('payment', {
-    key: 'payment.db.pool_max',
-    value: 2,
-    author: 'deploy-bot',
-    rolloutId: 'rollout-0412',
-  });
-  let decoy = null;
-  if (includeDecoy) {
-    decoy = await setServiceConfig('order', {
-      key: 'enable_promo_banner',
-      value: true,
-      author: 'growth-team',
-      rolloutId: 'flag-0099',
-    });
-  }
-  return { fault, primary, decoy };
+  const results = [];
+  for (const step of scenario.steps) results.push(await applyStep(env.serviceUrls, step));
+  const decoy = includeDecoy ? await applyStep(env.serviceUrls, DECOY) : null;
+  return { fault, title: scenario.title, primary: results[0], decoy };
 }
 
 /**
  * Restores all microservice fault configs back to healthy defaults.
  */
 export async function resetSandbox() {
-  const payment = await setServiceConfig('payment', {
-    key: 'payment.db.pool_max',
-    value: 20,
-    author: 'restore',
-    rolloutId: 'rollback-0412',
-  });
-  const order = await setServiceConfig('order', {
-    key: 'enable_promo_banner',
-    value: false,
-    author: 'restore',
-    rolloutId: 'flag-0099-off',
-  });
-  return { payment, order };
+  const results = {};
+  for (const r of RESETS) results[`${r.service}:${r.key}`] = await applyStep(env.serviceUrls, { ...r, ...RESET_AUTHOR });
+  return results;
 }

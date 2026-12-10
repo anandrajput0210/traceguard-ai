@@ -19,7 +19,9 @@
     "start:all": "node scripts/start-all.js",
     "traffic": "node scripts/generate-traffic.js",
     "fault:inject": "node scripts/inject-fault.js fault1",
-    "fault:reset": "node scripts/reset-sandbox.js"
+    "fault:reset": "node scripts/reset-sandbox.js",
+    "demo": "node scripts/demo.js run --decoy-after=20",
+    "demo:reset": "node scripts/demo.js reset"
   },
   "repository": {
     "type": "git",
