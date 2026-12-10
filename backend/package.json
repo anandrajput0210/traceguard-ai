@@ -6,9 +6,9 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "dev:live": "node --watch src/server.js --ingest",
+    "dev:live": "node --watch src/server.js --ingest --engine=heuristic",
     "start": "node src/server.js",
-    "start:live": "node src/server.js --ingest",
+    "start:live": "node src/server.js --ingest --engine=heuristic",
     "test": "vitest run",
     "prisma:validate": "prisma validate --schema prisma/schema.prisma",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",

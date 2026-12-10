@@ -42,7 +42,7 @@ export function planClustering(unassigned, active, now, options = DEFAULT_CLUSTE
       incidentId: active.id,
       evidenceIds: joining.map((e) => e.id),
       services: affectedServices(joining),
-      newAlerts: sumWeights(joining.filter(isAlert)),
+      newAlerts: joining.filter(isAlert).length,
     };
   }
 
@@ -74,7 +74,7 @@ export function planClustering(unassigned, active, now, options = DEFAULT_CLUSTE
           : `Elevated errors across ${services.join(', ')}`,
       severity: services.length >= 2 || failedCheckoutPeak >= 20 ? 'P1' : 'P2',
       blastRadius: services.join(', '),
-      alertCount: sumWeights(cluster.filter(isAlert)),
+      alertCount: cluster.filter(isAlert).length, // distinct alert rows; raw line counts are in payload.occurrences
       startedAt,
       detectedAt: now,
     },
@@ -82,11 +82,52 @@ export function planClustering(unassigned, active, now, options = DEFAULT_CLUSTE
   };
 }
 
+export const RECOVERY_QUIET_MS = 45_000;
+
+/**
+ * Pure: an incident is recovered when an action was approved and no error has been seen for a while since.
+ */
+export function shouldResolve({ decidedAt, lastErrorAt, now, quietMs = RECOVERY_QUIET_MS }) {
+  if (!decidedAt) return false;
+  const t = now.getTime();
+  return t - decidedAt.getTime() >= quietMs && t - (lastErrorAt?.getTime() ?? 0) >= quietMs;
+}
+
+/**
+ * Marks incidents RESOLVED once their approved action has been applied and the errors have stopped.
+ */
+export async function resolveRecovered(prisma, now = new Date()) {
+  const candidates = await prisma.incident.findMany({
+    where: { status: { in: ['OPEN', 'INVESTIGATING'] }, actions: { some: { approvalStatus: 'APPROVED' } } },
+    include: { actions: { where: { approvalStatus: 'APPROVED' }, orderBy: { decidedAt: 'desc' }, take: 1 } },
+  });
+  const resolved = [];
+  for (const incident of candidates) {
+    const logs = await prisma.evidenceItem.findMany({
+      where: { incidentId: incident.id, type: 'LOG' },
+      select: { timestamp: true, payload: true },
+    });
+    let lastErrorAt = null;
+    for (const row of logs) {
+      if (row.payload?.level !== 'ERROR') continue;
+      const seen = new Date(row.payload?.lastSeenAt ?? row.timestamp);
+      if (!lastErrorAt || seen > lastErrorAt) lastErrorAt = seen;
+    }
+    if (shouldResolve({ decidedAt: incident.actions[0]?.decidedAt, lastErrorAt, now })) {
+      await prisma.incident.update({ where: { id: incident.id }, data: { status: 'RESOLVED' } });
+      console.log(`[cluster] ${incident.id} resolved: action approved and no errors for ${RECOVERY_QUIET_MS / 1000}s`);
+      resolved.push(incident.id);
+    }
+  }
+  return resolved;
+}
+
 /**
  * Executes one clustering pass against unassigned evidence in PostgreSQL.
  */
 export async function runClusterTick(prisma, now = new Date()) {
   const o = DEFAULT_CLUSTER_OPTIONS;
+  await resolveRecovered(prisma, now);
   const rows = await prisma.evidenceItem.findMany({
     where: { incidentId: null, timestamp: { gte: new Date(now.getTime() - o.changeLookbackMs) } },
     orderBy: { timestamp: 'asc' },
@@ -109,8 +150,9 @@ export async function runClusterTick(prisma, now = new Date()) {
   const incident = latest?.incidentId
     ? await prisma.incident.findUnique({ where: { id: latest.incidentId } })
     : null;
+  // a RESOLVED incident is closed: new errors after recovery start a fresh incident
   const active =
-    incident && latest
+    incident && incident.status !== 'RESOLVED' && latest
       ? { id: incident.id, startedAt: incident.startedAt, lastEvidenceAt: latest.timestamp }
       : null;
 
