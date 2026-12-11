@@ -12,7 +12,7 @@ export default function EmptyState({
     <div
       className={`flex flex-col items-center justify-center rounded-2xl border px-6 py-12 text-center ${
         dark
-          ? 'border-[#23293A] bg-[#131722] text-slate-300'
+          ? 'border-slate-800 bg-slate-900 text-slate-300'
           : 'border-slate-200 bg-white text-slate-700'
       }`}
     >

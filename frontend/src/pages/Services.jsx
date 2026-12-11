@@ -15,7 +15,6 @@ import { useNavigate } from 'react-router-dom';
 import { useServicesHealth } from '../hooks/useServicesHealth';
 import { POLL_INTERVAL_MS } from '../utils/constants';
 import { formatDurationMs } from '../utils/formatters';
-import Sparkline from '../components/common/Sparkline';
 import LoadingSkeleton from '../components/common/LoadingSkeleton';
 
 const SERVICE_ICONS = {
@@ -29,9 +28,9 @@ const SERVICE_ICONS = {
 
 function getStatusVisuals(status) {
   const s = String(status || 'Running').toLowerCase();
-  if (s === 'unavailable' || s === 'down') {
+  if (s === 'unavailable' || s === 'down' || s === 'critical') {
     return {
-      label: 'Unavailable',
+      label: s === 'critical' ? 'CRITICAL' : 'Unavailable',
       topGlow: 'from-rose-500 via-red-500 to-rose-500',
       border: 'border-rose-500/40 hover:border-rose-400/70',
       shadow: 'shadow-[0_0_24px_rgba(244,63,94,0.12)]',
@@ -42,13 +41,24 @@ function getStatusVisuals(status) {
   }
   if (s === 'degraded') {
     return {
-      label: 'Degraded',
+      label: 'DEGRADED',
       topGlow: 'from-amber-400 via-orange-400 to-amber-400',
       border: 'border-amber-500/45 hover:border-amber-400/75',
       shadow: 'shadow-[0_0_24px_rgba(245,158,11,0.14)]',
       iconColor: 'text-amber-400',
       dot: 'bg-amber-400 animate-pulse',
       textColor: 'text-amber-400',
+    };
+  }
+  if (s === 'healthy') {
+    return {
+      label: 'HEALTHY',
+      topGlow: 'from-emerald-400 via-teal-400 to-emerald-400',
+      border: 'border-emerald-500/35 hover:border-emerald-400/65',
+      shadow: 'shadow-[0_0_24px_rgba(16,185,129,0.10)]',
+      iconColor: 'text-emerald-400',
+      dot: 'bg-emerald-400',
+      textColor: 'text-emerald-400',
     };
   }
   return {
@@ -75,7 +85,11 @@ export default function Services() {
   } = useServicesHealth(POLL_INTERVAL_MS);
 
   const services = data?.services || [];
-  const allRunning = (data?.runningCount ?? 6) === (data?.totalCount ?? 6);
+  const totalCount = data?.totalCount ?? services.length;
+  const healthyCount =
+    data?.healthyCount ??
+    services.filter((service) => ['HEALTHY', 'Running'].includes(service.status)).length;
+  const allHealthy = services.length > 0 && healthyCount === totalCount;
 
   return (
     <div className="relative min-h-full overflow-hidden bg-[#060913] px-4 py-6 text-slate-100 sm:px-8">
@@ -151,20 +165,9 @@ export default function Services() {
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-3xl font-bold text-white">
-                    {data?.systemHealth ?? 98.6}%
+                    {data?.systemHealth ?? '—'}{data?.systemHealth !== null && data?.systemHealth !== undefined ? '%' : ''}
                   </span>
-                  <span
-                    className={`text-xs font-semibold ${
-                      String(data?.systemHealthDelta || '').startsWith('-')
-                        ? 'text-amber-400'
-                        : 'text-emerald-400'
-                    }`}
-                  >
-                    {data?.systemHealthDelta || '+2.4%'}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <Sparkline data={data?.sparklines?.health || []} color="#10B981" height={32} />
+                  <span className="text-xs font-medium text-slate-400">healthy services</span>
                 </div>
               </div>
 
@@ -173,32 +176,29 @@ export default function Services() {
                   SERVICES
                 </div>
                 <div className="mt-2 text-3xl font-bold text-white">
-                  {data?.runningCount ?? 6}{' '}
+                  {healthyCount}{' '}
                   <span className="text-lg font-medium text-slate-500">
-                    / {data?.totalCount ?? 6}
+                  / {totalCount}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center gap-2 text-xs font-medium">
                   <span
                     className={`h-2 w-2 rounded-full ${
-                      allRunning ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
+                      allHealthy ? 'bg-emerald-400' : 'bg-rose-400 animate-pulse'
                     }`}
                   />
-                  <span className={allRunning ? 'text-emerald-400' : 'text-amber-400'}>
-                    {allRunning ? 'All Running' : 'Degraded'}
+                  <span className={allHealthy ? 'text-emerald-400' : 'text-rose-300'}>
+                    {allHealthy ? 'All Healthy' : 'Health impacted'}
                   </span>
                 </div>
               </div>
 
               <div className="rounded-xl border border-slate-800/70 bg-[#0B1120]/70 p-4 backdrop-blur-md">
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
-                  AVG LATENCY
+                  AVG P95 LATENCY
                 </div>
                 <div className="mt-2 text-3xl font-bold text-white">
-                  {formatDurationMs(data?.avgLatencyMs ?? 120)}
-                </div>
-                <div className="mt-2">
-                  <Sparkline data={data?.sparklines?.latency || []} color="#38BDF8" height={32} />
+                  {data?.avgLatencyMs == null ? '—' : formatDurationMs(data.avgLatencyMs)}
                 </div>
               </div>
             </div>
@@ -254,10 +254,10 @@ export default function Services() {
                       <div className="mt-4 grid grid-cols-2 gap-2 border-t border-slate-800/80 pt-3 text-xs">
                         <div>
                           <div className="text-[10px] uppercase tracking-wider text-slate-500">
-                            Avg Response
+                            P95 Latency
                           </div>
                           <div className="mt-0.5 font-mono font-bold text-slate-200">
-                            {formatDurationMs(svc.avgLatencyMs)}
+                            {svc.avgLatencyMs == null ? '—' : formatDurationMs(svc.avgLatencyMs)}
                           </div>
                         </div>
                         <div className="text-right">
@@ -283,22 +283,15 @@ export default function Services() {
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:col-span-2 xl:grid-cols-1">
               <div className="rounded-xl border border-slate-800/70 bg-[#0B1120]/70 p-4 backdrop-blur-md">
                 <div className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">
-                  REQUESTS / MIN
+                  ACTIVE INCIDENTS
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-3xl font-bold text-white">
-                    {data?.requestsPerMin ?? 28}
+                    {data?.activeIncidentCount ?? '—'}
                   </span>
-                  <span className="text-xs font-semibold text-cyan-400">
-                    ▲ {data?.requestsDelta || '+12.7%'}
+                  <span className="text-xs font-medium text-slate-400">
+                    correlated
                   </span>
-                </div>
-                <div className="mt-2">
-                  <Sparkline
-                    data={data?.sparklines?.throughput || []}
-                    color="#60A5FA"
-                    height={36}
-                  />
                 </div>
               </div>
 
@@ -308,20 +301,9 @@ export default function Services() {
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
                   <span className="text-3xl font-bold text-white">
-                    {data?.errorRatePercent ?? 0.02}%
+                    {data?.errorRatePercent ?? '—'}{data?.errorRatePercent !== null && data?.errorRatePercent !== undefined ? '%' : ''}
                   </span>
-                  <span
-                    className={`text-xs font-semibold ${
-                      String(data?.errorRateDelta || '').startsWith('+')
-                        ? 'text-rose-400'
-                        : 'text-emerald-400'
-                    }`}
-                  >
-                    {data?.errorRateDelta || '-0.01%'}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <Sparkline data={data?.sparklines?.errors || []} color="#38BDF8" height={36} />
+                  <span className="text-xs font-medium text-slate-400">current</span>
                 </div>
               </div>
             </div>

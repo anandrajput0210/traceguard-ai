@@ -1,7 +1,7 @@
 import React from 'react';
 
 export default function LoadingSkeleton({ variant = 'card', rows = 4, dark = true }) {
-  const bg = dark ? 'bg-[#131722] border-[#23293A]' : 'bg-white border-slate-200';
+  const bg = dark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
   const pulse = dark ? 'bg-slate-800/80' : 'bg-slate-200/80';
 
   if (variant === 'table') {

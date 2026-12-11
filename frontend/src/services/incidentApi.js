@@ -9,7 +9,8 @@ import {
   getDemoServicesHealth,
   illustrativeEvaluations,
 } from '../utils/mockData';
-import { parseServicesList } from '../utils/formatters';
+import { MICROSERVICES } from '../utils/constants';
+import { formatTimeShort, parseServicesList } from '../utils/formatters';
 
 function buildSpikeSeries(evidence = []) {
   const metricWithSeries = evidence.find(
@@ -18,14 +19,10 @@ function buildSpikeSeries(evidence = []) {
   if (metricWithSeries) {
     const threshold = Number(metricWithSeries.payload?.threshold ?? 95);
     return metricWithSeries.payload.series.map((pt) => {
-      const label = new Date(pt.t).toLocaleTimeString('en-US', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      });
+      const timestamp = new Date(pt.t).getTime();
       return {
-        time: label,
+        time: formatTimeShort(pt.t),
+        timestamp,
         value: Number(pt.value),
         metricName: metricWithSeries.payload?.metric || 'value',
         unit: metricWithSeries.payload?.unit || '',
@@ -37,12 +34,8 @@ function buildSpikeSeries(evidence = []) {
 
   // Fallback derived series from evidence timestamps
   return evidence.map((ev, idx) => ({
-    time: new Date(ev.timestamp).toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    }),
+    time: formatTimeShort(ev.timestamp),
+    timestamp: new Date(ev.timestamp).getTime(),
     value: ev.type === 'LOG' ? 100 : ev.type === 'METRIC' ? Number(ev.payload?.value ?? 85) : 10 + idx * 5,
     metricName: 'signal_intensity',
     unit: '%',
@@ -117,14 +110,30 @@ export function normalizeIncidentDetail(detail) {
 /**
  * GET /api/incidents -> IncidentSummary[]
  */
-export async function fetchIncidents() {
+export async function fetchIncidents({ traceId = '' } = {}) {
+  const searchTraceId = traceId.trim();
   return withFallback(
     async () => {
-      const res = await apiClient.get('/incidents');
+      const res = await apiClient.get('/incidents', {
+        params: searchTraceId ? { traceId: searchTraceId } : undefined,
+      });
       const list = Array.isArray(res.data) ? res.data : [];
       return list.map(normalizeIncidentSummary);
     },
-    () => getDemoIncidentsList().map(normalizeIncidentSummary)
+    () => {
+      const demoIncidents = getDemoIncidentsList();
+      const matchingIncidents = searchTraceId
+        ? demoIncidents.filter((incident) =>
+            getDemoIncidentDetail(incident.id)?.evidence?.some(
+              (item) =>
+                item.traceId === searchTraceId ||
+                item.payload?.traceId === searchTraceId ||
+                item.payload?.traceIds?.includes(searchTraceId)
+            )
+          )
+        : demoIncidents;
+      return matchingIncidents.map(normalizeIncidentSummary);
+    }
   );
 }
 
@@ -328,119 +337,52 @@ export async function fetchDashboardTelemetry() {
 }
 
 /**
- * Aggregates Services health from GET /api/sandbox/status, GET /api/telemetry/status, and GET /api/incidents.
+ * GET /api/services/health -> current service status and health metrics.
  */
 export async function fetchServicesHealth() {
   return withFallback(
     async () => {
-      const [sandboxRes, incidentsRes] = await Promise.all([
-        apiClient.get('/sandbox/status'),
-        apiClient.get('/incidents'),
-      ]);
+      const res = await apiClient.get('/services/health');
+      const payload = res.data || {};
+      const healthServices = Array.isArray(payload.services) ? payload.services : [];
+      const services = healthServices.map((service) => {
+        const metadata = MICROSERVICES.find((item) => item.id === service.id);
+        const activeFaults = Array.isArray(service.activeFaults) ? service.activeFaults : [];
+        return {
+          ...service,
+          name: service.name || metadata?.name || service.id,
+          subtitle: metadata
+            ? `${metadata.role} (:${metadata.port})`
+            : service.subtitle || '',
+          avgLatencyMs: service.p95LatencyMs,
+          errorRate: Number(service.errorRatePercent) || 0,
+          activeFault: activeFaults.length ? activeFaults.join(', ') : null,
+        };
+      });
+      const healthyCount = services.filter((service) => service.status === 'HEALTHY').length;
+      const latencies = services
+        .filter((service) => service.p95LatencyMs !== null && service.p95LatencyMs !== undefined)
+        .map((service) => Number(service.p95LatencyMs))
+        .filter((latency) => Number.isFinite(latency) && latency >= 0);
+      const uniqueIncidentIds = new Set(
+        services.flatMap((service) => service.activeIncidentIds || [])
+      );
+      const errorRates = services.map((service) => Number(service.errorRatePercent) || 0);
 
-      const svcMap = sandboxRes.data?.services || {};
-      const incidents = Array.isArray(incidentsRes.data) ? incidentsRes.data : [];
-      const openIncidents = incidents.filter((i) => i.status !== 'RESOLVED');
-
-      const orderReachable = svcMap.order?.reachable !== false;
-      const payCfg = svcMap.payment?.config || {};
-      const invCfg = svcMap.inventory?.config || {};
-      const ordCfg = svcMap.order?.config || {};
-
-      const payFault =
-        Number(payCfg['payment.gateway.latency_ms'] || 0) > 0
-          ? `latency=${payCfg['payment.gateway.latency_ms']}ms`
-          : Number(payCfg['payment.db.pool_max'] ?? 20) <= 2
-          ? `pool_max=${payCfg['payment.db.pool_max']}`
-          : null;
-
-      const invFault =
-        invCfg['inventory.accepting_traffic'] === false
-          ? 'accepting_traffic=false'
-          : invCfg['inventory.ledger.schema'] === 'v2'
-          ? 'schema=v2'
-          : null;
-
-      const services = [
-        {
-          id: 'order-service',
-          name: 'Order Service',
-          subtitle: 'Checkout Orchestrator (:4001)',
-          status: !orderReachable ? 'Unavailable' : payFault || invFault ? 'Degraded' : 'Running',
-          avgLatencyMs: payFault ? 980 : 142,
-          errorRate: payFault || invFault ? 9.0 : 0.3,
-          activeFault: ordCfg.enable_promo_banner ? 'enable_promo_banner=true' : null,
-        },
-        {
-          id: 'payment-service',
-          name: 'Payment Service',
-          subtitle: 'Gateway & Billing (:4002)',
-          status: svcMap.payment?.reachable === false ? 'Unavailable' : payFault ? 'Degraded' : 'Running',
-          avgLatencyMs: Number(payCfg['payment.gateway.latency_ms'] || 0) > 0 ? Number(payCfg['payment.gateway.latency_ms']) : payFault ? 920 : 112,
-          errorRate: payFault ? 15.0 : 0.4,
-          activeFault: payFault,
-        },
-        {
-          id: 'inventory-service',
-          name: 'Inventory Service',
-          subtitle: 'Stock Reservation (:4003)',
-          status:
-            svcMap.inventory?.reachable === false || invCfg['inventory.accepting_traffic'] === false
-              ? 'Unavailable'
-              : invFault
-              ? 'Degraded'
-              : 'Running',
-          avgLatencyMs: 42,
-          errorRate: invFault ? 12.0 : 0.1,
-          activeFault: invFault,
-        },
-        {
-          id: 'postgres',
-          name: 'PostgreSQL Database',
-          subtitle: 'Telemetry & Audit Store',
-          status: 'Running',
-          avgLatencyMs: 8,
-          errorRate: 0.0,
-          activeFault: null,
-        },
-        {
-          id: 'telemetry-collector',
-          name: 'Telemetry Collector',
-          subtitle: 'Backend Ingestion Poller',
-          status: 'Running',
-          avgLatencyMs: 14,
-          errorRate: 0.0,
-          activeFault: null,
-        },
-        {
-          id: 'gemini-investigator',
-          name: 'TraceGuard AI Engine',
-          subtitle: 'RCA & Citation Verifier',
-          status: 'Running',
-          avgLatencyMs: 2450,
-          errorRate: 0.0,
-          activeFault: null,
-        },
-      ];
-
-      const degraded = services.filter((s) => s.status !== 'Running').length;
-      const systemHealth = degraded === 0 ? 99.8 : Number((98.6 - degraded * 5.4).toFixed(1));
       return {
-        systemHealth,
-        systemHealthDelta: degraded === 0 ? '+1.2%' : `-${(degraded * 2.4).toFixed(1)}%`,
-        runningCount: services.length - degraded,
+        systemHealth: services.length
+          ? Number(((healthyCount / services.length) * 100).toFixed(1))
+          : 0,
+        healthyCount,
+        runningCount: services.filter((service) => service.reachable).length,
         totalCount: services.length,
-        avgLatencyMs: Math.round(services.slice(0, 3).reduce((a, s) => a + s.avgLatencyMs, 0) / 3),
-        requestsPerMin: Math.max(20, openIncidents.length * 14),
-        requestsDelta: '+12.7%',
-        errorRatePercent: Number((services.slice(0, 3).reduce((a, s) => a + s.errorRate, 0) / 3).toFixed(2)),
-        errorRateDelta: degraded > 0 ? '+4.2%' : '-0.02%',
-        sparklines: {
-          health: [99.2, 99.4, 99.0, 98.4, 96.2, systemHealth],
-          latency: [110, 128, 145, 320, 680, payFault ? 980 : 124],
-          throughput: [18, 22, 26, 30, 28, Math.max(20, openIncidents.length * 14)],
-          errors: [0.1, 0.2, 0.3, 2.4, 5.1, degraded > 0 ? 5.1 : 0.2],
-        },
+        avgLatencyMs: latencies.length
+          ? Math.round(latencies.reduce((sum, latency) => sum + latency, 0) / latencies.length)
+          : null,
+        activeIncidentCount: uniqueIncidentIds.size,
+        errorRatePercent: errorRates.length
+          ? Number((errorRates.reduce((sum, rate) => sum + rate, 0) / errorRates.length).toFixed(1))
+          : 0,
         services,
       };
     },

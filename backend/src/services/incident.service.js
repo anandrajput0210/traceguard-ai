@@ -199,8 +199,20 @@ export async function runClusterTick(prisma, now = new Date()) {
 /**
  * Lists all incidents ordered newest first with their latest investigation status.
  */
-export async function listIncidents(prisma) {
+export async function listIncidents(prisma, { traceId } = {}) {
   const incidents = await prisma.incident.findMany({
+    where: traceId
+      ? {
+          evidence: {
+            some: {
+              OR: [
+                { traceId },
+                { payload: { path: ['traceIds'], array_contains: [traceId] } },
+              ],
+            },
+          },
+        }
+      : undefined,
     orderBy: { startedAt: 'desc' },
     include: {
       investigations: {

@@ -6,13 +6,13 @@ export default function DiagnosisTimeline({ events = [], onSelectEvidence }) {
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-center justify-between text-xs font-medium text-slate-500">
+      <div className="flex items-center justify-between text-xs font-medium text-slate-400">
         <span>Incident Timeline &amp; Signal Strip</span>
         <span>Click any flagged marker to inspect telemetry</span>
       </div>
 
       {/* Horizontal strip matching Image 3's version history strip */}
-      <div className="flex h-9 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+      <div className="flex h-9 w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
         {events.map((ev) => {
           const tone =
             ev.status === 'critical'
@@ -21,7 +21,7 @@ export default function DiagnosisTimeline({ events = [], onSelectEvidence }) {
               ? 'bg-amber-400 text-amber-950 hover:bg-amber-500'
               : ev.status === 'ai'
               ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-              : 'bg-slate-200/80 text-slate-700 hover:bg-slate-300/80';
+              : 'bg-slate-800 text-slate-200 hover:bg-slate-700';
 
           return (
             <button
@@ -49,8 +49,8 @@ export default function DiagnosisTimeline({ events = [], onSelectEvidence }) {
             onClick={() => ev.evidenceId && onSelectEvidence?.(ev.evidenceId)}
             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition ${
               ev.evidenceId
-                ? 'border-slate-200 bg-white text-slate-700 hover:border-fuchsia-300 hover:bg-fuchsia-50'
-                : 'border-slate-200 bg-slate-50 text-slate-500 cursor-default'
+                ? 'border-slate-700 bg-slate-950 text-slate-300 hover:border-fuchsia-500/50 hover:bg-fuchsia-500/10'
+                : 'border-slate-800 bg-slate-900 text-slate-500 cursor-default'
             }`}
           >
             <span

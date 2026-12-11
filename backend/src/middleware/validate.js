@@ -25,3 +25,16 @@ export function validateDisplayIdParam(prefix, label) {
     return next();
   };
 }
+
+/**
+ * Parses an optional traceId query parameter, returning undefined after sending a validation error.
+ */
+export function parseTraceIdQuery(request, response) {
+  const traceId = request.query.traceId;
+  if (traceId === undefined) return null;
+  if (typeof traceId !== 'string' || traceId.trim().length === 0 || traceId.length > 256) {
+    validationError(response, 'traceId must be a non-empty string of at most 256 characters');
+    return undefined;
+  }
+  return traceId.trim();
+}

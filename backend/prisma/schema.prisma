@@ -112,6 +112,7 @@ model Investigation {
   reviewedAt       DateTime?
   tokensUsed       Int?
   latencyMs        Int?
+  auditTrail       Json                  @default("[]")
   /// Internal (not in the API contract): model that produced this investigation, e.g. "gemini-2.5-flash"; null for NON_AI_FALLBACK.
   modelName           String?
   /// Internal (not in the API contract): { total, valid, invalid, byRule: { NOT_FOUND: n, ... } }, see services/verification.service.js.
@@ -154,6 +155,7 @@ model Action {
   decidedBy       String?
   decidedAt       DateTime?
   auditNote       String?
+  auditTrail     Json           @default("[]")
   createdAt       DateTime       @default(now())
 
   incident      Incident      @relation(fields: [incidentId], references: [id])

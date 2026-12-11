@@ -327,14 +327,21 @@ export default function Evaluation() {
 
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 {/* Left: Radar Chart */}
-                <div className="rounded-xl border border-[#2A303C] bg-[#1A1E24] p-4 lg:col-span-5">
+                <div className="min-w-0 rounded-xl border border-[#2A303C] bg-[#1A1E24] p-4 lg:col-span-6">
                   <div className="h-72 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <RadarChart cx="50%" cy="50%" outerRadius="72%" data={chartData}>
+                      <RadarChart
+                        cx="50%"
+                        cy="50%"
+                        outerRadius="62%"
+                        margin={{ top: 20, right: 36, bottom: 20, left: 36 }}
+                        data={chartData}
+                      >
                         <PolarGrid stroke="#2A303C" />
                         <PolarAngleAxis
                           dataKey="metric"
-                          tick={{ fill: '#94A3B8', fontSize: 11 }}
+                          interval={0}
+                          tick={{ fill: '#94A3B8', fontSize: 10 }}
                         />
                         <PolarRadiusAxis
                           angle={30}
@@ -381,17 +388,22 @@ export default function Evaluation() {
                 </div>
 
                 {/* Right: Grouped Bar Chart */}
-                <div className="rounded-xl border border-[#2A303C] bg-[#1A1E24] p-4 lg:col-span-7">
-                  <div className="h-72 w-full">
+                <div className="min-w-0 rounded-xl border border-[#2A303C] bg-[#1A1E24] p-4 lg:col-span-6">
+                  <div className="h-80 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart
                         data={chartData}
-                        margin={{ top: 12, right: 16, left: -12, bottom: 4 }}
+                        margin={{ top: 12, right: 24, left: 8, bottom: 24 }}
                       >
                         <CartesianGrid strokeDasharray="3 3" stroke="#2A303C" vertical={false} />
                         <XAxis
                           dataKey="metric"
-                          tick={{ fill: '#94A3B8', fontSize: 11 }}
+                          interval={0}
+                          angle={-15}
+                          textAnchor="end"
+                          height={58}
+                          tick={{ fill: '#94A3B8', fontSize: 10 }}
+                          tickMargin={12}
                           axisLine={{ stroke: '#2A303C' }}
                           tickLine={false}
                         />

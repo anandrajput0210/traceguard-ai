@@ -1,4 +1,5 @@
 import { getIncidentDetail, listIncidents as fetchIncidents } from '../services/incident.service.js';
+import { parseTraceIdQuery } from '../middleware/validate.js';
 import { notFound } from '../utils/httpErrors.js';
 
 /**
@@ -6,8 +7,10 @@ import { notFound } from '../utils/httpErrors.js';
  */
 export function createIncidentController(prisma) {
   return {
-    async listIncidents(_request, response) {
-      const incidents = await fetchIncidents(prisma);
+    async listIncidents(request, response) {
+      const traceId = parseTraceIdQuery(request, response);
+      if (traceId === undefined) return response;
+      const incidents = await fetchIncidents(prisma, { traceId });
       return response.json(incidents);
     },
 

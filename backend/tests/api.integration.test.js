@@ -159,7 +159,9 @@ describe('REST API integration against seeded INC-001', () => {
     const detailResponse = await fetch(`${baseUrl}/api/incidents/INC-001`);
     expect(detailResponse.status).toBe(200);
     const detail = await detailResponse.json();
-    expect(detail).toEqual(fixture);
+    expect(detail).toMatchObject(fixture);
+    expect(detail.investigation.auditTrail).toEqual([]);
+    expect(detail.actions[0].auditTrail).toEqual([]);
     expect(detail.evidence.map((item) => item.id)).toEqual([
       'CHANGE-007',
       'LOG-104',
@@ -173,6 +175,25 @@ describe('REST API integration against seeded INC-001', () => {
       failedRules: ['CAUSAL_ORDER', 'NOT_RELEVANT'],
     });
 
+    const traceId = 'trace-7f3a91c2';
+    const evidenceResponse = await fetch(
+      `${baseUrl}/api/evidence?traceId=${encodeURIComponent(traceId)}`,
+    );
+    expect(evidenceResponse.status).toBe(200);
+    const traceEvidence = await evidenceResponse.json();
+    expect(traceEvidence).toHaveLength(1);
+    expect(traceEvidence[0]).toMatchObject({
+      id: 'LOG-104',
+      traceId,
+      incident: { id: 'INC-001' },
+    });
+
+    const traceIncidentsResponse = await fetch(
+      `${baseUrl}/api/incidents?traceId=${encodeURIComponent(traceId)}`,
+    );
+    expect(traceIncidentsResponse.status).toBe(200);
+    expect((await traceIncidentsResponse.json()).map((item) => item.id)).toEqual(['INC-001']);
+
     const decideBody = { decision: 'BLOCK', decidedBy: 'api-integration-test' };
     const firstDecision = await fetch(`${baseUrl}/api/actions/ACT-001/decide`, {
       method: 'POST',
@@ -180,9 +201,17 @@ describe('REST API integration against seeded INC-001', () => {
       body: JSON.stringify(decideBody),
     });
     expect(firstDecision.status).toBe(200);
-    expect(await firstDecision.json()).toMatchObject({
+    const blockedDecision = await firstDecision.json();
+    expect(blockedDecision).toMatchObject({
       action: { id: 'ACT-001', approvalStatus: 'BLOCKED' },
+      auditTrail: [{
+        actor: 'api-integration-test',
+        previousStatus: 'PENDING',
+        newStatus: 'BLOCKED',
+        reason: 'Action blocked by operator',
+      }],
     });
+    expect(blockedDecision.action.auditTrail).toEqual(blockedDecision.auditTrail);
 
     const secondDecision = await fetch(`${baseUrl}/api/actions/ACT-001/decide`, {
       method: 'POST',
@@ -242,9 +271,18 @@ describe('contract fixes (validation, empty evaluations, replay, review)', () =>
       const review = await post('/api/investigations/INV-101/review', {
         decision: 'CONFIRM',
         reviewedBy: 'it',
+        reason: 'Operator verified cited telemetry',
       });
       expect(review.status).toBe(200);
-      expect((await review.json()).investigation.status).toBe('CONFIRMED');
+      const reviewResult = await review.json();
+      expect(reviewResult.investigation.status).toBe('CONFIRMED');
+      expect(reviewResult.auditTrail).toMatchObject([{
+        actor: 'it',
+        previousStatus: 'HYPOTHESIS',
+        newStatus: 'CONFIRMED',
+        reason: 'Operator verified cited telemetry',
+      }]);
+      expect(reviewResult.investigation.auditTrail).toEqual(reviewResult.auditTrail);
       const after = await (await fetch(`${baseUrl}/api/incidents/INC-001`)).json();
       expect(after.incident.status).toBe('INVESTIGATING');
       const again = await post('/api/investigations/INV-101/review', {

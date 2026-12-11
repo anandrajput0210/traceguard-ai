@@ -21,16 +21,16 @@ export default function EvidenceCitationChip({
         active
           ? 'border-fuchsia-500 bg-fuchsia-600 text-white shadow-sm'
           : verified
-          ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-400 hover:bg-indigo-100'
-          : 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500 hover:bg-amber-100'
+          ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:border-indigo-400/70 hover:bg-indigo-500/20'
+          : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
       }`}
     >
       <FileCode2 className="h-3 w-3" />
       <span>[{citationId}]</span>
       {verified ? (
-        <ShieldCheck className="h-3 w-3 text-emerald-600" />
+        <ShieldCheck className="h-3 w-3 text-emerald-400" />
       ) : (
-        <AlertTriangle className="h-3 w-3 text-amber-600" />
+        <AlertTriangle className="h-3 w-3 text-amber-400" />
       )}
     </button>
   );
