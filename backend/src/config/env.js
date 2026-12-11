@@ -25,8 +25,6 @@ loadBackendEnv();
 export const env = {
   port: Number(process.env.PORT) || 4000,
   databaseUrl: process.env.DATABASE_URL || '',
-  // APPROVE runs the approved action against the sandbox microservices (set EXECUTE_APPROVED_ACTIONS=false to disable)
-  executeActions: process.env.EXECUTE_APPROVED_ACTIONS !== 'false',
   ingestSandbox: process.env.INGEST_SANDBOX === 'true',
   ingestPollMs: Number(process.env.INGEST_POLL_MS) || 3000,
   clusterIntervalMs: Number(process.env.CLUSTER_INTERVAL_MS) || 10_000,

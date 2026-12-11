@@ -1,5 +1,4 @@
 import { env } from '../config/env.js';
-import { setServiceConfig } from './sandbox.service.js';
 
 const SAFE_KEY = /^[\w.]+$/;
 
@@ -24,28 +23,17 @@ export function parseActionCommand(command) {
 }
 
 /**
- * Executes an APPROVED action against the sandbox microservices. Never throws.
- * The dry-run command's --dry-run flag is dropped: the human approval is what authorises the real run.
- * The change shows up as a CHANGE event (author "traceguard", rolloutId "rollback-ACT-...") in the evidence.
+ * Validates and previews an approved action. It never mutates a microservice.
  */
-export async function executeApprovedAction(action, decidedBy) {
+export async function dryRunApprovedAction(action) {
   const parsed = parseActionCommand(action.dryRunCommand);
   if (!parsed) {
-    return { status: 'SKIPPED', detail: 'Command is not an executable config change; nothing was run.' };
+    return { status: 'SKIPPED', detail: 'Command is not a supported dry-run config change; nothing was run.' };
   }
-  try {
-    const result = await setServiceConfig(parsed.service, {
-      key: parsed.key,
-      value: parsed.value,
-      author: `traceguard (approved by ${decidedBy})`,
-      rolloutId: `rollback-${action.id}`,
-    });
-    return {
-      status: 'APPLIED',
-      detail: `${parsed.key} set to ${JSON.stringify(parsed.value)} on ${parsed.service}-service${result.changed ? '' : ' (already at that value)'}`,
-      appliedAt: new Date().toISOString(),
-    };
-  } catch (err) {
-    return { status: 'FAILED', detail: `Could not apply the change: ${err.message}` };
-  }
+  return {
+    status: 'DRY_RUN',
+    detail: 'Action approved for dry-run only; no live changes were applied.',
+    command: action.dryRunCommand,
+    target: `${parsed.service}-service`,
+  };
 }

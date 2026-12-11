@@ -1,4 +1,5 @@
-# Local dev stack: TraceGuard's Postgres plus the three microservices and traffic generator.
+# Full stack: `docker compose up --build` runs Postgres, the backend API (migrate + seed + ingest), the three
+# microservices and a traffic generator. Run the frontend separately: `npm run dev:client` (http://localhost:5173).
 services:
   postgres:
     image: postgres:16
@@ -17,6 +18,37 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ---- Backend API: migrates + seeds the DB, ingests telemetry, serves /api on :4000 ----
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: on-failure
+    environment:
+      DATABASE_URL: postgresql://traceguard:traceguard@postgres:5432/traceguard?schema=public
+      PORT: "4000"
+      ORDER_URL: http://order-service:4001
+      PAYMENT_URL: http://payment-service:4002
+      INVENTORY_URL: http://inventory-service:4003
+      ENGINE: heuristic
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      order-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      inventory-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   # ---- Microservices: Order -> Inventory / Payment ----
   order-service:

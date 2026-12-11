@@ -47,6 +47,7 @@ enum CitationRole {
 
 enum ApprovalStatus {
   PENDING
+  APPROVED_DRY_RUN
   APPROVED
   BLOCKED
 }
@@ -94,6 +95,8 @@ model EvidenceItem {
   @@index([incidentId])
   @@index([service, timestamp])
   @@index([type, timestamp])
+  @@index([traceId])
+  @@index([incidentId, type, timestamp])
   @@map("evidence_items")
 }
 
@@ -109,6 +112,10 @@ model Investigation {
   reviewedAt       DateTime?
   tokensUsed       Int?
   latencyMs        Int?
+  /// Internal (not in the API contract): model that produced this investigation, e.g. "gemini-2.5-flash"; null for NON_AI_FALLBACK.
+  modelName           String?
+  /// Internal (not in the API contract): { total, valid, invalid, byRule: { NOT_FOUND: n, ... } }, see services/verification.service.js.
+  verificationSummary Json?
   createdAt        DateTime              @default(now())
 
   incident  Incident   @relation(fields: [incidentId], references: [id])
@@ -136,7 +143,7 @@ model Citation {
   @@map("citations")
 }
 
-/// Dry-run actions. Once approvalStatus is APPROVED or BLOCKED the row is immutable (DB trigger).
+/// Dry-run actions. Once decided, the row is immutable (DB trigger).
 model Action {
   id              Int            @id @default(autoincrement()) // shown as ACT-001 in the UI
   incidentId      String
@@ -169,6 +176,8 @@ model EvaluationRun {
   diagnosisMs          Int?
   tokensUsed           Int?
   unsafeActionBlocked  Boolean  @default(false)
+  /// Internal (not in the API contract): model used for this run, e.g. "gemini-2.5-flash".
+  modelName            String?
   createdAt            DateTime @default(now())
 
   @@unique([scenarioId, mode, runIndex])

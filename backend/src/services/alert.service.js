@@ -47,8 +47,10 @@ export function affectedServices(rows) {
  * Serializes an Investigation record with display IDs ("INV-101") for API responses.
  */
 export function serializeInvestigation(investigation) {
+  // modelName and verificationSummary are internal columns: the frozen API contract does not include them.
+  const { modelName: _modelName, verificationSummary: _verificationSummary, ...contractFields } = investigation;
   return {
-    ...investigation,
+    ...contractFields,
     id: investigationDisplayId(investigation.id),
     citations: (investigation.citations ?? []).map((citation) => ({
       ...citation,
@@ -66,4 +68,12 @@ export function serializeAction(action) {
     id: actionDisplayId(action.id),
     investigationId: investigationDisplayId(action.investigationId),
   };
+}
+
+/**
+ * Serializes an EvaluationRun for GET /api/evaluations (drops the internal modelName column).
+ */
+export function serializeEvaluationRun(run) {
+  const { modelName: _modelName, ...contractFields } = run;
+  return contractFields;
 }

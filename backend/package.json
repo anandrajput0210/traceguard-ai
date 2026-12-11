@@ -9,6 +9,8 @@
     "dev:live": "node --watch src/server.js --ingest --engine=heuristic",
     "start": "node src/server.js",
     "start:live": "node src/server.js --ingest --engine=heuristic",
+    "dev:ai": "node --watch src/server.js --ingest --engine=auto",
+    "start:ai": "node src/server.js --ingest --engine=auto",
     "test": "vitest run",
     "prisma:validate": "prisma validate --schema prisma/schema.prisma",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",

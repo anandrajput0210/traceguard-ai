@@ -8,7 +8,7 @@ function isImmutableActionTriggerError(error) {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     message += ` ${JSON.stringify(error.meta ?? {})}`;
   }
-  return /actions row \d+ is immutable once (APPROVED|BLOCKED)/i.test(message);
+  return /actions row \d+ is immutable once (APPROVED_DRY_RUN|APPROVED|BLOCKED)/i.test(message);
 }
 
 /**
@@ -64,7 +64,7 @@ export async function decideAction(prisma, actionId, { decision, decidedBy, audi
     const updated = await prisma.action.update({
       where: { id: action.id },
       data: {
-        approvalStatus: decision === 'APPROVE' ? 'APPROVED' : 'BLOCKED',
+        approvalStatus: decision === 'APPROVE' ? 'APPROVED_DRY_RUN' : 'BLOCKED',
         decidedBy,
         decidedAt: new Date(),
         auditNote: typeof auditNote === 'string' ? auditNote : null,

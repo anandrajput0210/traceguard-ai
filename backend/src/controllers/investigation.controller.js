@@ -1,4 +1,4 @@
-import { serializeAction, serializeInvestigation, sortEvaluationRuns } from '../services/alert.service.js';
+import { serializeAction, serializeEvaluationRun, serializeInvestigation, sortEvaluationRuns } from '../services/alert.service.js';
 import { reviewInvestigation as applyInvestigationReview } from '../services/approval.service.js';
 import { invalidState, isRecord, notFound, sendError, validationError } from '../utils/httpErrors.js';
 
@@ -94,7 +94,7 @@ export function createInvestigationController(prisma, investigationEngine) {
 
     async listEvaluations(_request, response) {
       const runs = await prisma.evaluationRun.findMany();
-      return response.json(sortEvaluationRuns(runs));
+      return response.json(sortEvaluationRuns(runs).map(serializeEvaluationRun));
     },
   };
 }

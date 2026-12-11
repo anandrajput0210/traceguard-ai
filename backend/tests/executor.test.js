@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { executeApprovedAction, parseActionCommand } from '../src/services/executor.service.js';
+import { dryRunApprovedAction, parseActionCommand } from '../src/services/executor.service.js';
 import { RECOVERY_QUIET_MS, shouldResolve } from '../src/services/incident.service.js';
 
 describe('parseActionCommand', () => {
@@ -24,10 +24,19 @@ describe('parseActionCommand', () => {
   });
 });
 
-describe('executeApprovedAction', () => {
-  it('skips (never throws) when the command is not executable', async () => {
-    const r = await executeApprovedAction({ id: 'ACT-001', dryRunCommand: 'kubectl scale --replicas=3' }, 'anand');
+describe('dryRunApprovedAction', () => {
+  it('skips unsupported commands without applying a mutation', async () => {
+    const r = await dryRunApprovedAction({ id: 'ACT-001', dryRunCommand: 'kubectl scale --replicas=3' });
     expect(r.status).toBe('SKIPPED');
+  });
+
+  it('only returns a preview for a valid dry-run command', async () => {
+    const action = { id: 'ACT-001', dryRunCommand: 'config set payment.db.pool_max 20 --service payment-service --dry-run' };
+    expect(await dryRunApprovedAction(action)).toMatchObject({
+      status: 'DRY_RUN',
+      target: 'payment-service',
+      command: action.dryRunCommand,
+    });
   });
 });
 

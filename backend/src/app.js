@@ -10,7 +10,7 @@ import { createTelemetryRoutes } from './routes/telemetry.routes.js';
 
 /**
  * Builds and configures the TraceGuard Express application.
- * `options.executor(action, decidedBy)` runs approved actions (omitted in tests, so APPROVE has no side effects there).
+ * `options.dryRun(action)` reports the preview for an approved action without applying it.
  * `investigationEngine` is injected by Member 3 (`backend/src/ai/`) once integrated.
  */
 export function createApp(prisma = getPrismaClient(), investigationEngine, options = {}) {
@@ -24,7 +24,7 @@ export function createApp(prisma = getPrismaClient(), investigationEngine, optio
 
   app.use('/api/incidents', createIncidentRoutes(prisma));
   app.use('/api', createInvestigationRoutes(prisma, investigationEngine));
-  app.use('/api/actions', createApprovalRoutes(prisma, { executor: options.executor }));
+  app.use('/api/actions', createApprovalRoutes(prisma, { dryRun: options.dryRun }));
   app.use('/api/telemetry', createTelemetryRoutes(prisma));
   app.use('/api/sandbox', createSandboxRoutes());
 

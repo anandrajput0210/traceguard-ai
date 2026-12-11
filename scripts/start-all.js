@@ -18,7 +18,7 @@ if (args.has('--with-backend')) {
   processes.push({
     name: 'backend',
     script: join(repoRoot, 'backend', 'src', 'server.js'),
-    cmdArgs: ['--ingest'],
+    cmdArgs: ['--ingest', '--engine=heuristic'],
   });
 }
 

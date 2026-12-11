@@ -193,7 +193,7 @@ describe('REST API integration against seeded INC-001', () => {
     expect(await secondDecision.json()).toEqual({
       error: {
         code: 'ALREADY_DECIDED',
-        message: 'Action is immutable once APPROVED or BLOCKED',
+        message: 'Action is immutable once APPROVED_DRY_RUN or BLOCKED',
       },
     });
   });
