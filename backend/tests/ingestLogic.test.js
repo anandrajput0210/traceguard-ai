@@ -39,6 +39,7 @@ describe('normalizeSnapshot', () => {
       level: 'ERROR',
       occurrences: 3,
       sourceSeq: 4,
+      traceId: 't1',
       traceIds: ['t1', 't2', 't3'],
     });
   });
@@ -55,6 +56,7 @@ describe('normalizeSnapshot', () => {
       threshold: 95,
       poolMax: 2,
     });
+
     const first = normalizeSnapshot(
       snapshot({ metrics: [metric(1, 40, '00:00'), metric(2, 100, '00:05'), metric(3, 100, '00:10')] }),
       state,
@@ -64,6 +66,30 @@ describe('normalizeSnapshot', () => {
     expect(first[0]?.payload.series).toHaveLength(2);
     expect(normalizeSnapshot(snapshot({ metrics: [metric(4, 100, '00:20')] }), state)).toHaveLength(0);
     expect(normalizeSnapshot(snapshot({ metrics: [metric(5, 100, '01:30')] }), state)).toHaveLength(1);
+  });
+
+  it('keeps trace IDs on threshold metric evidence for trace correlation', () => {
+    const rows = normalizeSnapshot(
+      snapshot({
+        metrics: [{
+          seq: 1,
+          timestamp: iso('00:05'),
+          service: 'payment-service',
+          metric: 'p95_latency_ms',
+          unit: 'ms',
+          value: 1500,
+          threshold: 1000,
+          traceId: 'ord-7f3a91',
+          traceIds: ['ord-7f3a91', 'trace-other'],
+        }],
+      }),
+      newNormalizeState(),
+    );
+
+    expect(rows[0]).toMatchObject({
+      traceId: 'ord-7f3a91',
+      payload: { traceIds: ['ord-7f3a91', 'trace-other'] },
+    });
   });
 
   it('turns changes into CHANGE evidence matching the contract payload', () => {
@@ -181,12 +207,12 @@ describe('log merging', () => {
     expect(a[0].groupKey).toBe(b[0].groupKey);
   });
 
-  it('mergeLogPayload adds occurrences, keeps max seq, updates lastSeenAt and caps traceIds at 5', () => {
+  it('mergeLogPayload adds occurrences, keeps max seq, updates lastSeenAt and retains trace IDs', () => {
     const merged = mergeLogPayload(
       { occurrences: 3, lastSeenAt: 'a', traceIds: ['1', '2', '3'], sourceSeq: 10, level: 'ERROR' },
       { occurrences: 4, lastSeenAt: 'b', traceIds: ['3', '4', '5', '6'], sourceSeq: 25 },
     );
     expect(merged).toMatchObject({ occurrences: 7, lastSeenAt: 'b', sourceSeq: 25, level: 'ERROR' });
-    expect(merged.traceIds).toEqual(['1', '2', '3', '4', '5']);
+    expect(merged.traceIds).toEqual(['1', '2', '3', '4', '5', '6']);
   });
 });

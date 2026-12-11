@@ -11,7 +11,7 @@ export const MERGE_WINDOW_MS = 2 * 60_000;
  * Merges a later batch of the same log line into an existing row's payload (pure).
  */
 export function mergeLogPayload(existing, incoming) {
-  const traceIds = [...new Set([...(existing.traceIds ?? []), ...(incoming.traceIds ?? [])])].slice(0, 5);
+  const traceIds = [...new Set([...(existing.traceIds ?? []), ...(incoming.traceIds ?? [])])];
   return {
     ...existing,
     occurrences: (Number(existing.occurrences) || 1) + (Number(incoming.occurrences) || 1),
@@ -56,7 +56,7 @@ export function normalizeSnapshot(snap, state) {
       g.count += 1;
       g.last = r;
       g.maxSeq = Math.max(g.maxSeq, r.seq);
-      if (tid && g.traceIds.length < 5 && !g.traceIds.includes(tid)) g.traceIds.push(tid);
+      if (tid && !g.traceIds.includes(tid)) g.traceIds.push(tid);
     }
   }
 
@@ -84,7 +84,7 @@ export function normalizeSnapshot(snap, state) {
   }
 
   for (const r of snap.metrics ?? []) {
-    const { seq, timestamp, service: _s, metric, unit: u, value, threshold, ...extra } = r;
+    const { seq, timestamp, service: _s, metric, unit: u, value, threshold, traceId, traceIds, ...extra } = r;
     if (typeof value !== 'number' || typeof metric !== 'string') continue;
     const key = `${snap.service}|${metric}`;
     const series = state.series.get(key) ?? [];
@@ -99,10 +99,19 @@ export function normalizeSnapshot(snap, state) {
     out.push({
       type: 'METRIC',
       service: snap.service,
-      traceId: null,
+      traceId: typeof traceId === 'string' ? traceId : null,
       timestamp: new Date(timestamp),
       summary: `${metric} reached ${value}${formatUnit(u)} (threshold ${threshold}${formatUnit(u)})`,
-      payload: { metric, unit: u, value, threshold, ...extra, series: [...series], sourceSeq: seq },
+      payload: {
+        metric,
+        unit: u,
+        value,
+        threshold,
+        ...extra,
+        ...(Array.isArray(traceIds) ? { traceIds } : {}),
+        series: [...series],
+        sourceSeq: seq,
+      },
     });
   }
 

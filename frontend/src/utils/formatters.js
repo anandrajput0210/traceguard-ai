@@ -27,6 +27,7 @@ export function formatTimestamp(isoString) {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return String(isoString);
   return date.toLocaleString('en-US', {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -41,6 +42,7 @@ export function formatTimeShort(isoString) {
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return String(isoString);
   return date.toLocaleTimeString('en-US', {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',

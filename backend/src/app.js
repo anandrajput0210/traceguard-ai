@@ -3,6 +3,8 @@ import express from 'express';
 import { getPrismaClient } from './config/database.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createApprovalRoutes } from './routes/approval.routes.js';
+import { createEvidenceRoutes } from './routes/evidence.routes.js';
+import { createServiceHealthRoutes } from './routes/service-health.routes.js';
 import { createIncidentRoutes } from './routes/incident.routes.js';
 import { createInvestigationRoutes } from './routes/investigation.routes.js';
 import { createSandboxRoutes } from './routes/sandbox.routes.js';
@@ -23,6 +25,8 @@ export function createApp(prisma = getPrismaClient(), investigationEngine, optio
   });
 
   app.use('/api/incidents', createIncidentRoutes(prisma));
+  app.use('/api/evidence', createEvidenceRoutes(prisma));
+  app.use('/api/services', createServiceHealthRoutes(prisma));
   app.use('/api', createInvestigationRoutes(prisma, investigationEngine));
   app.use('/api/actions', createApprovalRoutes(prisma, { dryRun: options.dryRun }));
   app.use('/api/telemetry', createTelemetryRoutes(prisma));

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import http from 'node:http';
 import { HttpError, logStructured, readJson, send } from './logger.js';
 import { getTraceId } from './trace-context.js';
@@ -7,7 +8,7 @@ const CAP = 20000;
 /**
  * Keeps an in-memory ring buffer of logs, metrics, and config change events for `GET /telemetry`.
  */
-export function createTelemetry(service) {
+export function createTelemetry(service, requestContext) {
   let seq = 0;
   const logs = [];
   const metrics = [];
@@ -22,7 +23,16 @@ export function createTelemetry(service) {
 
   return {
     log(level, logger, message, extra = {}) {
-      const record = store(logs, { timestamp: stamp(), service, level, logger, message, ...extra });
+      const traceId = requestContext?.getStore();
+      const record = store(logs, {
+        timestamp: stamp(),
+        service,
+        level,
+        logger,
+        message,
+        ...(traceId ? { traceId } : {}),
+        ...extra,
+      });
       logStructured(record);
     },
     metric(metric, unit, value, extra = {}) {
@@ -100,31 +110,39 @@ export function createConfig(defaults, telemetry) {
  * Shared HTTP microservice shell providing `/health`, `/telemetry`, and `/admin/config`.
  */
 export function createService({ name, port, defaults, routes, onSample, intervalMs = 5000 }) {
-  const telemetry = createTelemetry(name);
+  const requestContext = new AsyncLocalStorage();
+  const telemetry = createTelemetry(name, requestContext);
   const config = createConfig(defaults, telemetry);
   const ctx = { name, telemetry, config };
-  let window = { requests: 0, errors: 0, latencies: [] };
+  let window = { requests: 0, errors: 0, latencies: [], traceIds: [] };
+  let lastTraceId = null;
 
-  const record = (ms, status) => {
+  const record = (ms, status, traceId) => {
     window.requests += 1;
     if (status >= 500) window.errors += 1;
     window.latencies.push(ms);
+    if (traceId) {
+      lastTraceId = traceId;
+      if (!window.traceIds.includes(traceId)) window.traceIds.push(traceId);
+    }
   };
 
   function sample() {
     const secs = intervalMs / 1000;
     const sorted = [...window.latencies].sort((a, b) => a - b);
     const p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : 0;
-    telemetry.metric('request_rate', 'per_s', Math.round((window.requests / secs) * 10) / 10);
+    const traceIds = [...window.traceIds];
+    const traceContext = { traceId: traceIds.at(-1) ?? lastTraceId, traceIds };
+    telemetry.metric('request_rate', 'per_s', Math.round((window.requests / secs) * 10) / 10, traceContext);
     telemetry.metric(
       'error_rate',
       'percent',
       window.requests ? Math.round((window.errors / window.requests) * 1000) / 10 : 0,
-      { threshold: 5 },
+      { threshold: 5, ...traceContext },
     );
-    telemetry.metric('p95_latency_ms', 'ms', Math.round(p95), { threshold: 1000 });
+    telemetry.metric('p95_latency_ms', 'ms', Math.round(p95), { threshold: 1000, ...traceContext });
     onSample?.({ telemetry, config, secs });
-    window = { requests: 0, errors: 0, latencies: [] };
+    window = { requests: 0, errors: 0, latencies: [], traceIds: [] };
   }
 
   async function handle(req, res) {
@@ -132,6 +150,7 @@ export function createService({ name, port, defaults, routes, onSample, interval
     const key = `${req.method} ${url.pathname}`;
     const business = Object.hasOwn(routes, key);
     const started = performance.now();
+    let traceId = null;
     try {
       if (key === 'GET /health') return send(res, 200, { status: 'ok', service: name });
       if (key === 'GET /telemetry') {
@@ -158,17 +177,21 @@ export function createService({ name, port, defaults, routes, onSample, interval
       }
       if (!business) throw new HttpError(404, 'Route not found');
 
+      traceId = getTraceId(req.headers);
       const body = req.method === 'POST' ? await readJson(req) : {};
-      const traceId = getTraceId(req.headers);
-      const result = await routes[key]({ body, traceId, query: url.searchParams, ctx });
-      record(performance.now() - started, result.status);
+      const result = await requestContext.run(traceId, () =>
+        routes[key]({ body, traceId, query: url.searchParams, ctx }),
+      );
+      record(performance.now() - started, result.status, traceId);
       res.setHeader('x-trace-id', traceId);
       return send(res, result.status, result.body);
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
-      if (business) record(performance.now() - started, status);
+      if (business) record(performance.now() - started, status, traceId);
       if (!(err instanceof HttpError)) {
-        telemetry.log('ERROR', `${name}.server`, `Unhandled error: ${err?.message ?? err}`);
+        telemetry.log('ERROR', `${name}.server`, `Unhandled error: ${err?.message ?? err}`, {
+          ...(traceId ? { traceId } : {}),
+        });
       }
       return send(res, status, { error: err instanceof HttpError ? err.message : 'Internal error' });
     }
@@ -179,7 +202,9 @@ export function createService({ name, port, defaults, routes, onSample, interval
     config,
     listen() {
       const server = http.createServer(handle);
-      setInterval(sample, intervalMs).unref();
+      const sampleTimer = setInterval(sample, intervalMs);
+      sampleTimer.unref();
+      server.once('close', () => clearInterval(sampleTimer));
       server.listen(port, () =>
         telemetry.log('INFO', `${name}.server`, `${name} listening on port ${port}`),
       );

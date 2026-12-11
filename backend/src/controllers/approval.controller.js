@@ -13,7 +13,8 @@ export function createApprovalController(prisma, { dryRun } = {}) {
         (body.decision !== 'APPROVE' && body.decision !== 'BLOCK') ||
         typeof body.decidedBy !== 'string' ||
         body.decidedBy.trim().length === 0 ||
-        (body.auditNote !== undefined && typeof body.auditNote !== 'string')
+        (body.auditNote !== undefined && typeof body.auditNote !== 'string') ||
+        (body.reason !== undefined && typeof body.reason !== 'string')
       ) {
         return validationError(
           response,
@@ -25,6 +26,7 @@ export function createApprovalController(prisma, { dryRun } = {}) {
         decision: body.decision,
         decidedBy: body.decidedBy.trim(),
         auditNote: body.auditNote,
+        reason: body.reason?.trim(),
       });
 
       if (result.kind === 'not-found') {
@@ -38,9 +40,9 @@ export function createApprovalController(prisma, { dryRun } = {}) {
       }
       if (dryRun && body.decision === 'APPROVE') {
         const execution = await dryRun(result.action);
-        return response.json({ action: result.action, execution });
+        return response.json({ action: result.action, auditTrail: result.action.auditTrail, execution });
       }
-      return response.json({ action: result.action });
+      return response.json({ action: result.action, auditTrail: result.action.auditTrail });
     },
   };
 }

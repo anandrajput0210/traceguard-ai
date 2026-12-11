@@ -70,7 +70,8 @@ export function createInvestigationController(prisma, investigationEngine) {
         !isRecord(body) ||
         (body.decision !== 'CONFIRM' && body.decision !== 'REJECT') ||
         typeof body.reviewedBy !== 'string' ||
-        body.reviewedBy.trim().length === 0
+        body.reviewedBy.trim().length === 0 ||
+        (body.reason !== undefined && typeof body.reason !== 'string')
       ) {
         return validationError(
           response,
@@ -81,6 +82,9 @@ export function createInvestigationController(prisma, investigationEngine) {
       const updated = await applyInvestigationReview(prisma, request.parsedId, {
         decision: body.decision,
         reviewedBy: body.reviewedBy.trim(),
+        reason:
+          body.reason?.trim() ||
+          `Investigation ${body.decision === 'CONFIRM' ? 'confirmed' : 'rejected'} by reviewer`,
       });
 
       if (updated.kind === 'not-found') {
@@ -89,7 +93,10 @@ export function createInvestigationController(prisma, investigationEngine) {
       if (updated.kind === 'invalid-state') {
         return invalidState(response, 'Investigation can only be reviewed while HYPOTHESIS');
       }
-      return response.json({ investigation: updated.investigation });
+      return response.json({
+        investigation: updated.investigation,
+        auditTrail: updated.investigation.auditTrail,
+      });
     },
 
     async listEvaluations(_request, response) {

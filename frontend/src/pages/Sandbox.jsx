@@ -25,6 +25,7 @@ import { triggerTelemetryIngest } from '../services/incidentApi';
 import { extractApiError } from '../services/api';
 import { FAULT_SCENARIOS, STORE_PRODUCTS } from '../utils/constants';
 import { formatCurrency, formatDurationMs, formatTimeShort } from '../utils/formatters';
+import TraceIdBadge from '../components/common/TraceIdBadge';
 
 function ProductArtwork({ variant }) {
   if (variant === 'mug') {
@@ -98,6 +99,10 @@ function detectActiveFaultBadges(services = {}) {
 
 export default function Sandbox() {
   const navigate = useNavigate();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   // Storefront Cart State
   const [cart, setCart] = useState([
@@ -448,9 +453,7 @@ export default function Sandbox() {
                             <span className="font-mono font-bold text-[#24201C]">
                               {ord.orderId}
                             </span>
-                            <span className="rounded bg-[#EFEAE1] px-1.5 py-0.5 font-mono text-[11px] text-[#574F47]">
-                              {ord.traceId}
-                            </span>
+                            <TraceIdBadge traceId={ord.traceId} />
                             <span
                               className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-bold ${
                                 Number(ord.httpStatus) >= 500
@@ -623,7 +626,7 @@ export default function Sandbox() {
                 ) : (
                   <Zap className="h-4 w-4" />
                 )}
-                Inject {selectedFault}
+                Inject Fault {selectedFault.replace(/^fault/, '')}
               </button>
 
               <button
