@@ -54,6 +54,64 @@ export function withFallback(primary, fallback, { log = console } = {}) {
 }
 
 /**
+ * Replaces unsupported investigator results with the deterministic rule-based result.
+ */
+export function withRuleBasedOverride(primary, heuristic, prisma, { log = console } = {}) {
+  return async (incidentId, options = {}) => {
+    const primaryResult = await primary(incidentId, options);
+
+    try {
+      const latest = await prisma.investigation.findFirst({
+        where: { incidentId },
+        orderBy: { id: 'desc' },
+        select: {
+          id: true,
+          provider: true,
+          status: true,
+          citations: { select: { role: true, evidenceId: true } },
+        },
+      });
+
+      let hasCitedChangeCause = false;
+      if (latest?.status === 'HYPOTHESIS' && latest.provider !== 'NON_AI_FALLBACK') {
+        const causeEvidenceIds = latest.citations
+          .filter((citation) => citation.role === 'CAUSE')
+          .map((citation) => citation.evidenceId);
+
+        if (causeEvidenceIds.length > 0) {
+          const evidence = await prisma.evidenceItem.findMany({
+            where: { id: { in: causeEvidenceIds } },
+            select: { id: true, type: true },
+          });
+          hasCitedChangeCause = evidence.some((item) => item.type === 'CHANGE');
+        }
+      }
+
+      const shouldOverride =
+        latest?.provider === 'NON_AI_FALLBACK' ||
+        (latest?.status === 'HYPOTHESIS' && !hasCitedChangeCause);
+      if (!shouldOverride) return primaryResult;
+
+      log.info(`[engine] overriding unsupported investigation for ${incidentId} with rule-based result`);
+      const result = await heuristic(incidentId, options);
+      try {
+        await prisma.action.deleteMany({
+          where: { incidentId, investigationId: latest.id, approvalStatus: 'PENDING' },
+        });
+      } catch (err) {
+        log.warn(`[engine] could not clear superseded actions for ${incidentId} (${err?.message})`);
+      }
+      return result;
+    } catch (err) {
+      log.warn(
+        `[engine] rule-based override failed for ${incidentId} (${err?.message}); keeping primary result`,
+      );
+      return primaryResult;
+    }
+  };
+}
+
+/**
  * Picks the engine from `--engine=<mode>` / ENGINE:
  *   heuristic       rule-based engine only (default for the live scripts)
  *   auto | gemini   ai/investigator.js when present, with automatic fallback to the rule-based engine
@@ -70,7 +128,7 @@ export async function resolveEngine(prisma, mode, deps = {}) {
       return heuristic;
     }
     log.info('[engine] using ai/investigator.js with rule-based fallback');
-    return withFallback(investigator, heuristic, { log });
+    return withRuleBasedOverride(withFallback(investigator, heuristic, { log }), heuristic, prisma, { log });
   }
   return undefined;
 }
