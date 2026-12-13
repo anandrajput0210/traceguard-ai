@@ -29,7 +29,10 @@ const ALLOWED_SERVICE_SET = new Set(ALLOWED_SERVICES);
 export const SAFE_ROLLBACK_KEYS = Object.freeze([
   'payment.db.pool_max',
   'payment.db.acquire_timeout_ms',
+  'payment.gateway.latency_ms',
   'order.http.timeout_ms',
+  'inventory.ledger.schema',
+  'inventory.accepting_traffic',
 ]);
 
 const SAFE_ROLLBACK_KEY_SET = new Set(SAFE_ROLLBACK_KEYS);
@@ -231,9 +234,12 @@ export function buildSafeDryRunActions({
 
     const key = ev.payload?.key;
     const oldValue = ev.payload?.oldValue;
-    const isScalarSafe =
-      (typeof oldValue === 'number' && Number.isFinite(oldValue)) ||
-      typeof oldValue === 'boolean';
+  const isScalarSafe = (
+  (typeof oldValue === 'number' && Number.isFinite(oldValue)) ||
+  typeof oldValue === 'boolean' ||
+  (typeof oldValue === 'string' &&
+    /^[A-Za-z0-9_.:/-]{1,128}$/.test(oldValue))
+);
 
     if (
       typeof key !== 'string' ||
