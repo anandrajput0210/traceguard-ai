@@ -202,7 +202,7 @@ export default function Sandbox() {
       setRecentOrders((prev) => [...results.reverse(), ...prev].slice(0, 12));
 
       // Trigger backend telemetry ingest + clustering pass immediately
-      const ingestRes = await triggerTelemetryIngest().catch(() => null);
+      const ingestRes = await triggerTelemetryIngest();
       const clusterId = ingestRes?.data?.cluster;
       setFeedbackBanner({
         tone: 'info',
@@ -210,6 +210,11 @@ export default function Sandbox() {
           clusterId && clusterId !== 'none'
             ? `Sent 6 checkouts and clustered into incident ${clusterId}!`
             : 'Sent 6 simulated checkouts across order → inventory → payment and polled telemetry.',
+      });
+    } catch (err) {
+      setFeedbackBanner({
+        tone: 'danger',
+        text: extractApiError(err),
       });
     } finally {
       setBurstRunning(false);

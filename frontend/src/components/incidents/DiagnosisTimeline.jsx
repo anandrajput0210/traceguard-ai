@@ -12,7 +12,7 @@ export default function DiagnosisTimeline({ events = [], onSelectEvidence }) {
       </div>
 
       {/* Horizontal strip matching Image 3's version history strip */}
-      <div className="flex h-9 w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
+      <div className="flex h-9 w-full overflow-x-auto overflow-y-hidden rounded-lg border border-slate-800 bg-slate-950 pr-4">
         {events.map((ev) => {
           const tone =
             ev.status === 'critical'
@@ -29,11 +29,11 @@ export default function DiagnosisTimeline({ events = [], onSelectEvidence }) {
               type="button"
               onClick={() => ev.evidenceId && onSelectEvidence?.(ev.evidenceId)}
               title={`${ev.label}: ${ev.detail} (${formatTimeShort(ev.time)})`}
-              className={`flex flex-1 items-center justify-center border-r border-white/50 px-2 text-[11px] font-semibold transition last:border-r-0 ${tone} ${
+              className={`flex min-w-max flex-none items-center justify-center border-r border-white/50 px-2 text-[11px] font-semibold transition last:border-r-0 ${tone} ${
                 ev.evidenceId ? 'cursor-pointer' : 'cursor-default'
               }`}
             >
-              <span className="truncate">{ev.label}</span>
+              <span className="whitespace-nowrap">{ev.label}</span>
             </button>
           );
         })}

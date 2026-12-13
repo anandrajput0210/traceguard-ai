@@ -38,7 +38,7 @@ export default function TelemetrySpikeChart({ series = [] }) {
 
       <div className="h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={series} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
+          <AreaChart data={series} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
             <defs>
               <linearGradient id="anomalyPink" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#EC4899" stopOpacity={0.35} />
@@ -52,7 +52,8 @@ export default function TelemetrySpikeChart({ series = [] }) {
               scale="time"
               domain={['dataMin', 'dataMax']}
               tickFormatter={formatTimeShort}
-              interval={0}
+              minTickGap={28}
+              interval="preserveStartEnd"
               tick={{ fontSize: 11, fill: '#94A3B8' }}
               axisLine={{ stroke: '#475569' }}
               tickLine={false}
