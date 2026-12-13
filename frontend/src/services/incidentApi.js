@@ -228,110 +228,12 @@ export async function triggerTelemetryIngest() {
 }
 
 /**
- * Aggregates Dashboard telemetry from GET /api/telemetry/status, GET /api/sandbox/status, and GET /api/incidents.
+ * GET /api/telemetry/metrics -> measured dashboard metrics (request stats reported by the services).
+ * Falls back to labelled demo data only when the backend is unreachable.
  */
 export async function fetchDashboardTelemetry() {
   return withFallback(
-    async () => {
-      const [telemetryRes, sandboxRes, incidentsRes] = await Promise.all([
-        apiClient.get('/telemetry/status'),
-        apiClient.get('/sandbox/status').catch(() => ({ data: { services: {} } })),
-        apiClient.get('/incidents'),
-      ]);
-
-      const telemetry = telemetryRes.data || {};
-      const sandboxServices = sandboxRes.data?.services || {};
-      const incidents = Array.isArray(incidentsRes.data) ? incidentsRes.data : [];
-
-      const openIncidents = incidents.filter((i) => i.status !== 'RESOLVED');
-      const totalAlerts = incidents.reduce((sum, i) => sum + (Number(i.alertCount) || 0), 0);
-      const serviceEntries = Object.entries(sandboxServices);
-      const reachableCount = serviceEntries.filter(([, v]) => v?.reachable).length;
-      const totalServices = serviceEntries.length || 3;
-
-      const payCfg = sandboxServices.payment?.config || {};
-      const invCfg = sandboxServices.inventory?.config || {};
-      const latencyMs = Number(payCfg['payment.gateway.latency_ms'] || 0);
-      const poolMax = Number(payCfg['payment.db.pool_max'] ?? 20);
-      const invBlocked = invCfg['inventory.accepting_traffic'] === false;
-      const badSchema = invCfg['inventory.ledger.schema'] === 'v2';
-
-      const avgResponseMs = latencyMs > 0 ? Math.min(2500, Math.round(latencyMs * 0.6)) : poolMax <= 2 ? 640 : 128;
-      const healthScore =
-        openIncidents.length === 0 && !invBlocked && !badSchema && latencyMs === 0
-          ? 99
-          : Math.max(68, 96 - openIncidents.length * 8);
-
-      return {
-        criticalAlertCount: openIncidents.length,
-        healthScore,
-        healthGrade: healthScore >= 95 ? 'A' : healthScore >= 85 ? 'B' : 'C',
-        activeServices: reachableCount || totalServices,
-        totalServices,
-        totalTraces: telemetry.totalEvidence ?? totalAlerts,
-        totalErrors: totalAlerts,
-        errorRatePercent: openIncidents.length > 0 ? Number((openIncidents.length * 3.8).toFixed(1)) : 0.2,
-        avgResponseMs,
-        responseStatus: avgResponseMs <= 300 ? 'GOOD' : 'SLOW',
-        latencyDistribution: {
-          sampleCount: `${telemetry.totalEvidence ?? 0} evidence rows`,
-          p50Ms: latencyMs > 0 ? 410 : poolMax <= 2 ? 240 : 92,
-          p95Ms: latencyMs > 0 ? latencyMs : poolMax <= 2 ? 1950 : 210,
-          p99Ms: latencyMs > 0 ? latencyMs + 180 : poolMax <= 2 ? 2500 : 340,
-          minMs: 9,
-          maxMs: latencyMs > 0 ? latencyMs + 240 : 2540,
-        },
-        throughput: {
-          currentRpm: Math.max(12, totalAlerts),
-          deltaPercent: openIncidents.length > 0 ? -8.4 : 4.2,
-          peakRpm: Math.max(24, totalAlerts + 12),
-          peakTime: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }),
-          series: [
-            { label: 'T-5', rpm: 18 },
-            { label: 'T-4', rpm: 24 },
-            { label: 'T-3', rpm: 32 },
-            { label: 'T-2', rpm: 28 },
-            { label: 'T-1', rpm: Math.max(12, totalAlerts) },
-          ],
-        },
-        errorHotspots: openIncidents.slice(0, 4).map((inc) => ({
-          id: inc.id,
-          endpoint: inc.blastRadius?.includes('payment') ? 'POST /pay' : 'POST /checkout',
-          service: parseServicesList(inc.blastRadius)[0] || 'payment-service',
-          totalRequests: Math.max(40, inc.alertCount * 4),
-          errorCount: inc.alertCount || 1,
-          errorRate: Math.min(100, Number(((inc.alertCount || 1) / Math.max(10, inc.alertCount * 3) * 100).toFixed(1))),
-          lastErrorAt: inc.detectedAt || inc.startedAt,
-          incidentId: inc.id,
-        })),
-        slowestEndpoints: [
-          {
-            endpoint: 'POST /pay',
-            service: 'payment-service',
-            avgMs: latencyMs > 0 ? latencyMs : poolMax <= 2 ? 920 : 112,
-            p95Ms: latencyMs > 0 ? latencyMs + 80 : poolMax <= 2 ? 2450 : 195,
-            requests: 280,
-            errorRate: latencyMs > 0 || poolMax <= 2 ? 14.2 : 0.4,
-          },
-          {
-            endpoint: 'POST /checkout',
-            service: 'order-service',
-            avgMs: latencyMs > 0 ? 2500 : poolMax <= 2 ? 980 : 148,
-            p95Ms: latencyMs > 0 ? 2540 : poolMax <= 2 ? 2510 : 230,
-            requests: 310,
-            errorRate: openIncidents.length > 0 ? 8.5 : 0.2,
-          },
-          {
-            endpoint: 'POST /reserve',
-            service: 'inventory-service',
-            avgMs: 42,
-            p95Ms: 88,
-            requests: 310,
-            errorRate: invBlocked || badSchema ? 12.0 : 0.1,
-          },
-        ],
-      };
-    },
+    async () => (await apiClient.get('/telemetry/metrics')).data,
     () => getDemoDashboardData()
   );
 }

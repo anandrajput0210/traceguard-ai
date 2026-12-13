@@ -5,6 +5,7 @@ import {
   resolveEngine,
   withFallback,
   withRuleBasedOverride,
+  finalizeInvestigation,
 } from '../src/engine.js';
 
 const quiet = { warn: vi.fn(), info: vi.fn() };
@@ -292,5 +293,38 @@ describe('resolveEngine / engineModeFromArgs', () => {
     expect(engineModeFromArgs(['node', 'x', '--engine=auto'], 'heuristic')).toBe('auto');
     expect(engineModeFromArgs(['node', 'x'], 'heuristic')).toBe('heuristic');
     expect(engineModeFromArgs(['node', 'x'], undefined)).toBeUndefined();
+  });
+});
+
+describe('finalizeInvestigation', () => {
+  const makePrisma = (investigation) => ({
+    incident: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    investigation: {
+      findFirst: vi.fn(async () => investigation),
+      update: vi.fn(async () => ({})),
+    },
+  });
+
+  it('moves OPEN incidents to INVESTIGATING and fills modelName and verificationSummary for Gemini runs', async () => {
+    const prisma = makePrisma({ id: 7, provider: 'GEMINI', modelName: null, verificationSummary: null, citations: [{ verified: true, failedRules: [] }, { verified: false, failedRules: ['NOT_RELEVANT'] }] });
+    await finalizeInvestigation(prisma, 'INC-002', { log: quiet, model: 'gemini-test' });
+    expect(prisma.incident.updateMany).toHaveBeenCalledWith({ where: { id: 'INC-002', status: 'OPEN' }, data: { status: 'INVESTIGATING' } });
+    const { data } = prisma.investigation.update.mock.calls[0][0];
+    expect(data.modelName).toBe('gemini-test');
+    expect(data.verificationSummary.total).toBe(2);
+    expect(data.verificationSummary.byRule.NOT_RELEVANT).toBe(1);
+  });
+
+  it('leaves modelName empty for the non-AI fallback and does not overwrite existing values', async () => {
+    const fallback = makePrisma({ id: 8, provider: 'NON_AI_FALLBACK', modelName: null, verificationSummary: { total: 0 }, citations: [] });
+    await finalizeInvestigation(fallback, 'INC-002', { log: quiet });
+    expect(fallback.investigation.update).not.toHaveBeenCalled();
+  });
+
+  it('never throws', async () => {
+    const prisma = { incident: { updateMany: async () => { throw new Error('db down'); } }, investigation: {} };
+    const log = { warn: vi.fn() };
+    await finalizeInvestigation(prisma, 'INC-002', { log });
+    expect(log.warn).toHaveBeenCalledOnce();
   });
 });

@@ -9,7 +9,7 @@ export default function SlowestEndpoints({ endpoints = [] }) {
         <Gauge className="h-5 w-5 text-amber-400" />
         <div>
           <h3 className="text-sm font-semibold text-white">Slowest Endpoints</h3>
-          <p className="text-xs text-slate-400">Last 24 hours (min 5 requests)</p>
+          <p className="text-xs text-slate-400">Last 5 minutes (min 5 requests)</p>
         </div>
       </div>
 

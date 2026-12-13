@@ -9,6 +9,7 @@ export function createTelemetryRoutes(prisma) {
   const controller = createTelemetryController(prisma);
 
   router.get('/status', controller.getStatus);
+  router.get('/metrics', controller.getMetrics);
   router.post('/ingest', controller.triggerIngest);
 
   return router;

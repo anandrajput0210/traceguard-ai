@@ -1,3 +1,4 @@
+import { getDashboardMetrics } from '../services/metrics.service.js';
 import { getTelemetrySummary, runIngestCycle } from '../services/telemetry.service.js';
 
 /**
@@ -8,6 +9,10 @@ export function createTelemetryController(prisma) {
     async getStatus(_request, response) {
       const summary = await getTelemetrySummary(prisma);
       return response.json(summary);
+    },
+
+    async getMetrics(_request, response) {
+      return response.json(await getDashboardMetrics(prisma));
     },
 
     async triggerIngest(_request, response) {
