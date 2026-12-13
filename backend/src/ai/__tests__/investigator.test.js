@@ -211,6 +211,59 @@ describe('buildSafeDryRunActions', () => {
       },
     ]);
   });
+
+  it('allows the three additional rollback keys with safe string values', () => {
+    const cases = [
+      {
+        id: 'CHANGE-GATEWAY',
+        service: 'payment-service',
+        key: 'payment.gateway.latency_ms',
+        oldValue: '150',
+      },
+      {
+        id: 'CHANGE-LEDGER',
+        service: 'inventory-service',
+        key: 'inventory.ledger.schema',
+        oldValue: 'v2',
+      },
+      {
+        id: 'CHANGE-TRAFFIC',
+        service: 'inventory-service',
+        key: 'inventory.accepting_traffic',
+        oldValue: 'false',
+      },
+    ];
+
+    const evidenceById = new Map(
+      cases.map((item) => [
+        item.id,
+        {
+          id: item.id,
+          type: 'CHANGE',
+          service: item.service,
+          payload: { key: item.key, oldValue: item.oldValue },
+        },
+      ]),
+    );
+
+    for (const item of cases) {
+      const actions = buildSafeDryRunActions({
+        status: 'HYPOTHESIS',
+        rootCauseService: item.service,
+        supportedCauseCitations: [
+          { evidenceId: item.id, role: 'CAUSE' },
+        ],
+        evidenceById,
+      });
+
+      expect(actions).toHaveLength(1);
+      expect(actions[0]).toEqual({
+        title: `Restore ${item.key} to ${item.oldValue} (dry run)`,
+        dryRunCommand: `config set ${item.key} ${item.oldValue} --service ${item.service} --dry-run`,
+        approvalStatus: 'PENDING',
+      });
+    }
+  });
 });
 
 describe('createInvestigationEngine', () => {
