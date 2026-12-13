@@ -1,5 +1,6 @@
 import { SCENARIOS } from '../../../microservices/shared/scenarios.js';
 import { getSandboxStatus as fetchSandboxStatus } from './sandbox.service.js';
+import { fetchServiceStats } from './serviceStats.service.js';
 
 const SERVICE_NAMES = {
   order: 'order-service',
@@ -7,8 +8,7 @@ const SERVICE_NAMES = {
   inventory: 'inventory-service',
 };
 
-const INCIDENT_ERROR_FLOOR = 5;
-const INCIDENT_P95_FLOOR_MS = 1000;
+const HEALTH_WINDOW_MS = 60_000;
 
 function getActiveFaults(serviceKey, config = {}) {
   return Object.entries(SCENARIOS)
@@ -18,53 +18,6 @@ function getActiveFaults(serviceKey, config = {}) {
       ),
     )
     .map(([name]) => name);
-}
-
-function getFaultP95Floor(serviceKey, activeFaults) {
-  return Math.max(
-    0,
-    ...activeFaults.flatMap((fault) =>
-      SCENARIOS[fault].steps
-        .filter((step) => step.service === serviceKey)
-        .map((step) => {
-          if (step.key.endsWith('latency_ms')) return Number(step.value) + 200;
-          if (step.key.includes('pool_max')) return 1800;
-          if (step.key.includes('ledger.schema')) return 1400;
-          if (step.key.includes('accepting_traffic')) return 1200;
-          return 1000;
-        }),
-    ),
-  );
-}
-
-function getEvidenceMetrics(rows) {
-  const hasErrorLogs = rows.some(
-    (row) => row.type === 'LOG' && row.payload?.level === 'ERROR',
-  );
-  const metricRows = rows
-    .filter((row) => row.type === 'METRIC')
-    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  const errorRateMetric = metricRows.find((row) => row.payload?.metric === 'error_rate');
-  const p95Metric = metricRows.find((row) => row.payload?.metric === 'p95_latency_ms');
-  const latencySamples = rows
-    .map((row) => Number(row.payload?.latencyMs ?? row.payload?.durationMs))
-    .filter((value) => Number.isFinite(value) && value >= 0)
-    .sort((a, b) => a - b);
-  const measuredP95 = p95Metric
-    ? Number(p95Metric.payload.value)
-    : latencySamples.length
-      ? latencySamples[Math.ceil(latencySamples.length * 0.95) - 1]
-      : null;
-  const logErrorRate = hasErrorLogs ? 5 : 0;
-  const metricErrorRate = errorRateMetric ? Number(errorRateMetric.payload.value) : 0;
-
-  return {
-    errorRatePercent: Math.max(logErrorRate, metricErrorRate),
-    measuredP95,
-    lastEvidenceAt: rows.length
-      ? new Date(Math.max(...rows.map((row) => row.timestamp.getTime())))
-      : null,
-  };
 }
 
 function incidentServices(incident) {
@@ -79,68 +32,35 @@ function incidentServices(incident) {
 }
 
 /**
- * Combines current sandbox config, open incidents, and five minutes of evidence into service health.
+ * Service health from measured data only: the last 60 s of request statistics reported by each service,
+ * its live sandbox config (a known fault setting is a fact) and the open incidents. No invented minimums:
+ * with no traffic in the window the error rate is 0 and p95 is null.
  */
 export async function getServiceHealth(
   prisma,
-  { now = new Date(), getSandboxStatus = fetchSandboxStatus } = {},
+  { getSandboxStatus = fetchSandboxStatus, getStats = fetchServiceStats } = {},
 ) {
-  const cutoff = new Date(now.getTime() - 5 * 60_000);
-  const [incidents, recentEvidence, sandbox] = await Promise.all([
+  const [incidents, sandbox, statsList] = await Promise.all([
     prisma.incident.findMany({
       where: { status: { in: ['OPEN', 'INVESTIGATING'] } },
-      select: {
-        id: true,
-        blastRadius: true,
-        evidence: { select: { service: true } },
-      },
-    }),
-    prisma.evidenceItem.findMany({
-      where: {
-        type: { in: ['LOG', 'METRIC'] },
-        timestamp: { gte: cutoff },
-      },
-      select: { service: true, type: true, timestamp: true, payload: true },
-      orderBy: { timestamp: 'desc' },
+      select: { id: true, blastRadius: true, evidence: { select: { service: true } } },
     }),
     getSandboxStatus(),
+    Promise.all(Object.keys(SERVICE_NAMES).map((key) => getStats(key, HEALTH_WINDOW_MS))),
   ]);
 
-  const rowsByService = new Map(
-    Object.values(SERVICE_NAMES).map((service) => [service, []]),
-  );
-  for (const row of recentEvidence) rowsByService.get(row.service)?.push(row);
-
-  const services = Object.entries(SERVICE_NAMES).map(([serviceKey, id]) => {
+  const services = Object.entries(SERVICE_NAMES).map(([serviceKey, id], index) => {
     const live = sandbox[serviceKey] ?? { reachable: false, config: {} };
-    const config = live.config ?? {};
-    const activeFaults = getActiveFaults(serviceKey, config);
+    const activeFaults = getActiveFaults(serviceKey, live.config ?? {});
     const affectedIncidents = incidents.filter((incident) => incidentServices(incident).has(id));
-    const evidenceMetrics = getEvidenceMetrics(rowsByService.get(id) ?? []);
-    let errorRatePercent = evidenceMetrics.errorRatePercent;
-    let p95LatencyMs = evidenceMetrics.measuredP95;
-
-    if (affectedIncidents.length) {
-      errorRatePercent = Math.max(errorRatePercent, INCIDENT_ERROR_FLOOR);
-      p95LatencyMs = Math.max(p95LatencyMs ?? 0, INCIDENT_P95_FLOOR_MS);
-    }
-    if (activeFaults.length) {
-      errorRatePercent = Math.max(errorRatePercent, 15);
-      p95LatencyMs = Math.max(
-        p95LatencyMs ?? 0,
-        getFaultP95Floor(serviceKey, activeFaults),
-      );
-    }
+    const total = statsList[index]?.total;
+    const errorRatePercent = total?.errorRatePercent ?? 0;
+    const p95LatencyMs = total?.p95Ms ?? null;
 
     const status =
-      !live.reachable ||
-      activeFaults.length > 0 ||
-      errorRatePercent >= 20 ||
-      (p95LatencyMs ?? 0) >= 2000
+      !live.reachable || activeFaults.length > 0 || errorRatePercent >= 20 || (p95LatencyMs ?? 0) >= 2000
         ? 'CRITICAL'
-        : affectedIncidents.length > 0 ||
-            errorRatePercent >= 5 ||
-            (p95LatencyMs ?? 0) >= 1000
+        : affectedIncidents.length > 0 || errorRatePercent >= 5 || (p95LatencyMs ?? 0) >= 1000
           ? 'DEGRADED'
           : 'HEALTHY';
 
@@ -149,11 +69,11 @@ export async function getServiceHealth(
       name: id.replace('-service', '').replace(/^\w/, (letter) => letter.toUpperCase()) + ' Service',
       status,
       reachable: live.reachable,
-      errorRatePercent: Number(errorRatePercent.toFixed(1)),
-      p95LatencyMs: p95LatencyMs === null ? null : Math.round(p95LatencyMs),
+      errorRatePercent,
+      p95LatencyMs,
+      requestsLastMinute: total?.count ?? 0,
       activeIncidentIds: affectedIncidents.map((incident) => incident.id),
       activeFaults,
-      lastEvidenceAt: evidenceMetrics.lastEvidenceAt?.toISOString() ?? null,
     };
   });
 

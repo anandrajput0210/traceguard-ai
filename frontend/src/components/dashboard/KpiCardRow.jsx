@@ -38,7 +38,7 @@ export default function KpiCardRow({ metrics }) {
             {healthGrade}
           </div>
           <span
-            title="Composite score across service availability, latency SLA, and error budget"
+            title="Share of services that are currently HEALTHY"
             className="text-slate-500 hover:text-slate-300"
           >
             <Info className="h-4 w-4" />
@@ -59,7 +59,7 @@ export default function KpiCardRow({ metrics }) {
           >
             {healthScore}%
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">Last 24 hours</div>
+          <div className="mt-1 text-[11px] text-slate-500">Last 5 minutes</div>
         </div>
       </div>
 

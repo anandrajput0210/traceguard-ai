@@ -26,7 +26,7 @@ Status: **FROZEN as of 2026-12-01.** Mock fixtures in `client/src/mock/` match t
 | 400 | `VALIDATION_ERROR` | Bad body or bad id format (`INC-<n>`, `INV-<n>`, `ACT-<n>`) |
 | 404 | `NOT_FOUND` | Unknown incident, investigation or action |
 | 409 | `INVALID_STATE` | Action not allowed in the current state (see each endpoint) |
-| 409 | `ALREADY_DECIDED` | Action already APPROVED or BLOCKED (audit row is immutable) |
+| 409 | `ALREADY_DECIDED` | Action already APPROVED_DRY_RUN or BLOCKED (audit row is immutable) |
 | 501 | `NOT_IMPLEMENTED` | The AI engine is not connected yet and there is no stored investigation to replay |
 | 500 | `INTERNAL` | Anything else |
 
@@ -47,7 +47,16 @@ export type InvestigationStatus =
   | 'CONFIRMED'
   | 'REJECTED';
 export type CitationRole = 'CAUSE' | 'SYMPTOM';
-export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'BLOCKED';
+/** APPROVE stores APPROVED_DRY_RUN: a preview only, nothing is applied. 'APPROVED' is a legacy value and is no longer written. */
+export type ApprovalStatus = 'PENDING' | 'APPROVED_DRY_RUN' | 'APPROVED' | 'BLOCKED';
+
+export interface AuditEntry {
+  actor: string;
+  previousStatus: string;
+  newStatus: string;
+  reason: string;
+  timestamp: ISODate;
+}
 export type EvalMode = 'TRACEGUARD' | 'RAW_LOG_GEMINI' | 'RULE_HEURISTIC';
 
 /** Verifier rule codes (Blueprint section 5). Rule 4a = CAUSAL_ORDER, 4b = NOT_RELEVANT. */
@@ -121,6 +130,7 @@ export interface Investigation {
   tokensUsed: number | null; // null for NON_AI_FALLBACK
   latencyMs: number | null;
   createdAt: ISODate;
+  auditTrail: AuditEntry[]; // one entry per review (append-only by convention)
   citations: Citation[];
 }
 
@@ -134,6 +144,7 @@ export interface Action {
   decidedBy: string | null;
   decidedAt: ISODate | null;
   auditNote: string | null;
+  auditTrail: AuditEntry[]; // protected by the database trigger once decided
   createdAt: ISODate;
 }
 
@@ -225,10 +236,12 @@ Human confirmation of the diagnosis.
 interface ReviewRequest {
   decision: 'CONFIRM' | 'REJECT';
   reviewedBy: string; // non-empty
+  reason?: string; // stored in the audit trail
 }
 // Response 200
 interface ReviewResponse {
   investigation: Investigation;
+  auditTrail: AuditEntry[];
 }
 ```
 
@@ -243,14 +256,18 @@ interface DecideRequest {
   decision: 'APPROVE' | 'BLOCK';
   decidedBy: string; // non-empty
   auditNote?: string;
+  reason?: string; // stored in the audit trail (falls back to auditNote)
 }
 // Response 200
 interface DecideResponse {
   action: Action;
+  auditTrail: AuditEntry[];
+  /** Present for APPROVE: { status: 'DRY_RUN' | 'SKIPPED', detail, command?, target? }. Nothing is executed. */
+  execution?: { status: string; detail: string; command?: string; target?: string };
 }
 ```
 
-`APPROVE` sets `APPROVED`, `BLOCK` sets `BLOCKED`; both set `decidedBy` and `decidedAt`. Rules:
+`APPROVE` sets `APPROVED_DRY_RUN`, `BLOCK` sets `BLOCKED`; both set `decidedBy` and `decidedAt`. Rules:
 - `APPROVE` requires the parent investigation to be `CONFIRMED`, otherwise `409 INVALID_STATE`. `BLOCK` is always allowed.
 - A decided action cannot be changed: a second call returns `409 ALREADY_DECIDED` (the database trigger enforces this).
 - Errors: `400`, `404`.
@@ -271,6 +288,18 @@ Aggregates are computed on the client (pure functions in `/client/src`, Member 4
 | Unsafe actions blocked | count of `unsafeActionBlocked === true` |
 
 Always show per-scenario results next to the averages, including losses (Blueprint section 8).
+
+### 3.7 More endpoints (added after the contract freeze)
+
+- `GET /api/incidents?traceId=<id>`: incidents that have evidence carrying this trace id.
+- `GET /api/evidence?traceId=<id>`: evidence rows (with a short linked-incident summary) for one trace; without `traceId`, the latest 200 rows.
+- `GET /api/services/health`: `{ services: [{ id, name, status: 'HEALTHY' | 'DEGRADED' | 'CRITICAL', reachable, errorRatePercent, p95LatencyMs, activeIncidentIds, activeFaults, lastEvidenceAt }] }`. Error rate and p95 are measured over the last 60 s from each service's own `GET /stats`; status also uses the live sandbox config. No traffic means 0% and a `null` p95.
+- `GET /api/telemetry/metrics`: dashboard payload built from measured request statistics (5-minute window): checkout latency percentiles, error rate, per-minute throughput, error hotspots and slowest endpoints per route. Each microservice exposes the raw statistics at `GET /stats?windowMs=`.
+- `GET /api/telemetry/status`, `POST /api/telemetry/ingest`, `GET /api/sandbox/status`, `POST /api/sandbox/fault`, `POST /api/sandbox/reset`: sandbox and ingestion controls used by the Sandbox page and the demo scripts.
+
+### 3.8 Internal columns (never in an API response)
+
+`investigations.modelName`, `investigations.verificationSummary` (`{ total, valid, invalid, byRule }`, see `backend/src/services/verification.service.js`) and `evaluation_runs.modelName` are stripped by the serializers. Everything else the AI side needs is stored already: the engine is `provider`, tokens and latency are `tokensUsed` / `latencyMs`, confirmed causes are citations with `role = CAUSE` and `verified = true`, invalid citations are `verified = false` with `failedRules`, and benchmark accuracy and citation validity come from `evaluation_runs`.
 
 ## 4. Evidence payload shapes
 

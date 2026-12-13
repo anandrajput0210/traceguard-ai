@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import http from 'node:http';
 import { HttpError, logStructured, readJson, send } from './logger.js';
+import { summarizeSamples } from './stats.js';
 import { getTraceId } from './trace-context.js';
 
 const CAP = 20000;
@@ -107,7 +108,7 @@ export function createConfig(defaults, telemetry) {
 }
 
 /**
- * Shared HTTP microservice shell providing `/health`, `/telemetry`, and `/admin/config`.
+ * Shared HTTP microservice shell providing `/health`, `/telemetry`, `/stats` (measured request statistics) and `/admin/config`.
  */
 export function createService({ name, port, defaults, routes, onSample, intervalMs = 5000 }) {
   const requestContext = new AsyncLocalStorage();
@@ -116,8 +117,11 @@ export function createService({ name, port, defaults, routes, onSample, interval
   const ctx = { name, telemetry, config };
   let window = { requests: 0, errors: 0, latencies: [], traceIds: [] };
   let lastTraceId = null;
+  const samples = []; // one entry per handled business request, for GET /stats
 
-  const record = (ms, status, traceId) => {
+  const record = (ms, status, traceId, route) => {
+    samples.push({ t: Date.now(), route, ms, status });
+    if (samples.length > CAP) samples.shift();
     window.requests += 1;
     if (status >= 500) window.errors += 1;
     window.latencies.push(ms);
@@ -156,6 +160,10 @@ export function createService({ name, port, defaults, routes, onSample, interval
       if (key === 'GET /telemetry') {
         return send(res, 200, telemetry.snapshot(Number(url.searchParams.get('since')) || 0));
       }
+      if (key === 'GET /stats') {
+        const windowMs = Math.min(Number(url.searchParams.get('windowMs')) || 300_000, 3_600_000);
+        return send(res, 200, summarizeSamples(name, samples, windowMs));
+      }
       if (key === 'GET /admin/config') return send(res, 200, config.all());
       if (key === 'POST /admin/config') {
         const body = await readJson(req);
@@ -182,12 +190,12 @@ export function createService({ name, port, defaults, routes, onSample, interval
       const result = await requestContext.run(traceId, () =>
         routes[key]({ body, traceId, query: url.searchParams, ctx }),
       );
-      record(performance.now() - started, result.status, traceId);
+      record(performance.now() - started, result.status, traceId, key);
       res.setHeader('x-trace-id', traceId);
       return send(res, result.status, result.body);
     } catch (err) {
       const status = err instanceof HttpError ? err.status : 500;
-      if (business) record(performance.now() - started, status, traceId);
+      if (business) record(performance.now() - started, status, traceId, key);
       if (!(err instanceof HttpError)) {
         telemetry.log('ERROR', `${name}.server`, `Unhandled error: ${err?.message ?? err}`, {
           ...(traceId ? { traceId } : {}),

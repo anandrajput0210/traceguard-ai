@@ -16,7 +16,7 @@ export default function LatencyCard({ distribution }) {
         <Zap className="mt-0.5 h-4 w-4 text-amber-400" />
         <div>
           <h2 className="text-sm font-semibold text-white">Latency Distribution</h2>
-          <p className="text-xs text-slate-400">Last 24 hours ({sampleCount})</p>
+          <p className="text-xs text-slate-400">Last 5 minutes ({sampleCount}, order-service checkout)</p>
         </div>
       </div>
 

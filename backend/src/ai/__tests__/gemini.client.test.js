@@ -29,7 +29,7 @@ describe('createGeminiClient (injectable SDK, no network calls)', () => {
 
     const client = createGeminiClient({
       apiKey: 'test-key-12345',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       client: { models: { generateContent } },
       sleep: vi.fn().mockResolvedValue(undefined),
     });

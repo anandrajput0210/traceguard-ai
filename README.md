@@ -33,7 +33,7 @@ npm run fault:reset        # restores healthy microservice defaults
 One-command demo (needs the microservices, traffic and `npm run backend:live` running; see [`docs/DEMO_GUIDE.md`](docs/DEMO_GUIDE.md)):
 
 ```bash
-npm run demo -- --fault=fault1 --approve   # fault1..fault5; --approve also applies the fix and waits for RESOLVED
+npm run demo -- --fault=fault1 --approve   # fault1..fault5; --approve confirms and approves the dry-run fix (nothing is applied)
 ```
 
 ## Database

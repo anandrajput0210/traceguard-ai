@@ -1,4 +1,5 @@
 import { createHeuristicEngine } from './ai/heuristicEngine.js';
+import { summarizeVerification } from './services/verification.service.js';
 
 /**
  * Investigation engine contract (shared with backend/src/ai/):
@@ -112,6 +113,36 @@ export function withRuleBasedOverride(primary, heuristic, prisma, { log = consol
 }
 
 /**
+ * Runs after any engine stores an investigation: moves an OPEN incident to INVESTIGATING and fills the internal
+ * columns modelName / verificationSummary when the engine did not. Never throws: the investigation is already saved.
+ */
+export async function finalizeInvestigation(prisma, incidentId, { log = console, model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite' } = {}) {
+  try {
+    await prisma.incident.updateMany({ where: { id: incidentId, status: 'OPEN' }, data: { status: 'INVESTIGATING' } });
+    const investigation = await prisma.investigation.findFirst({
+      where: { incidentId },
+      orderBy: { id: 'desc' },
+      include: { citations: true },
+    });
+    if (!investigation) return;
+    const data = {};
+    if (investigation.verificationSummary == null) data.verificationSummary = summarizeVerification(investigation.citations);
+    if (investigation.modelName == null && investigation.provider === 'GEMINI') data.modelName = model;
+    if (Object.keys(data).length > 0) await prisma.investigation.update({ where: { id: investigation.id }, data });
+  } catch (err) {
+    log.warn(`[engine] could not finalize investigation for ${incidentId}: ${err?.message}`);
+  }
+}
+
+function withFinalize(prisma, engine, deps) {
+  return async (incidentId, options = {}) => {
+    const result = await engine(incidentId, options);
+    await finalizeInvestigation(prisma, incidentId, deps);
+    return result;
+  };
+}
+
+/**
  * Picks the engine from `--engine=<mode>` / ENGINE:
  *   heuristic       rule-based engine only (default for the live scripts)
  *   auto | gemini   ai/investigator.js when present, with automatic fallback to the rule-based engine
@@ -119,16 +150,20 @@ export function withRuleBasedOverride(primary, heuristic, prisma, { log = consol
  */
 export async function resolveEngine(prisma, mode, deps = {}) {
   const log = deps.log ?? console;
-  if (mode === 'heuristic') return createHeuristicEngine(prisma);
+  if (mode === 'heuristic') return withFinalize(prisma, createHeuristicEngine(prisma), deps);
   if (mode === 'auto' || mode === 'gemini') {
     const heuristic = createHeuristicEngine(prisma);
     const investigator = await loadInvestigator(prisma, deps);
     if (!investigator) {
       log.info('[engine] ai/investigator.js not available: using rule-based engine');
-      return heuristic;
+      return withFinalize(prisma, heuristic, deps);
     }
     log.info('[engine] using ai/investigator.js with rule-based fallback');
-    return withRuleBasedOverride(withFallback(investigator, heuristic, { log }), heuristic, prisma, { log });
+    return withFinalize(
+      prisma,
+      withRuleBasedOverride(withFallback(investigator, heuristic, { log }), heuristic, prisma, { log }),
+      deps,
+    );
   }
   return undefined;
 }

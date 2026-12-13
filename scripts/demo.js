@@ -1,7 +1,7 @@
 // One-command demo driver.
 //   npm run demo                           inject Fault 1, wait for the incident, run the investigation, print the result
 //   npm run demo -- --fault=fault3         pick fault1..fault5 (fault5 has no change event: TraceGuard should abstain)
-//   npm run demo -- --approve              also confirm and approve the fix, apply it, and watch the incident resolve
+//   npm run demo -- --approve              also confirm and approve the proposed fix (dry run only: nothing is applied)
 //   npm run demo:reset    restore the microservice config (the incident then goes quiet)
 // Needs running: the microservices + traffic (`npm run start:all -- --with-traffic`, or docker compose up -d)
 // and the backend (`npm run backend:live`: API + ingest + rule-based engine).
@@ -15,7 +15,7 @@ const [command = 'run', ...flags] = process.argv.slice(2);
 const flagValue = (name, fallback) => flags.find((f) => f.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 const decoyAfter = Number(flagValue('decoy-after', 20));
 const fault = flagValue('fault', 'fault1'); // fault1..fault5 (see: node scripts/inject-fault.js list)
-const approve = flags.includes('--approve'); // also confirm + approve the proposed action and watch the system heal
+const approve = flags.includes('--approve'); // also confirm + approve the proposed action (APPROVED_DRY_RUN: preview only)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (m) => console.log(`\n▶ ${m}`);
 
@@ -58,7 +58,7 @@ async function waitForQuiet() {
     }
     const remaining = last ? last + 5 * 60_000 + 15_000 - Date.now() : 0;
     if (remaining <= 0) return;
-    process.stdout.write(`\r   an earlier incident is still active; waiting ${Math.ceil(remaining / 1000)}s (approve its fix to skip this wait)   `);
+    process.stdout.write(`\r   an earlier incident is still active; waiting ${Math.ceil(remaining / 1000)}s (run npm run demo:reset and wait, or use a fresh database)   `);
     await sleep(Math.min(remaining, 5000));
   }
 }
@@ -121,21 +121,29 @@ async function run() {
     await post(`/api/investigations/${inv.id}/review`, { decision: 'CONFIRM', reviewedBy: 'demo-operator' });
     const decided = (await post(`/api/actions/${action.id}/decide`, { decision: 'APPROVE', decidedBy: 'demo-operator', auditNote: 'approved from the demo script' })).body;
     console.log(`   ${decided.action.id} ${decided.action.approvalStatus} by ${decided.action.decidedBy}`);
-    console.log(`   execution : ${decided.execution?.status ?? '(not executed)'}  ${decided.execution?.detail ?? ''}`);
-
-    say('Watching recovery (incident resolves after 45 s without errors)...');
-    const t0 = Date.now();
-    let status = 'OPEN';
-    while (Date.now() - t0 < 180_000 && status !== 'RESOLVED') {
-      await sleep(3000);
-      status = (await api('/api/incidents')).body.find((i) => i.id === incident.id)?.status ?? status;
-      process.stdout.write(`\r\x1b[K   ${incident.id} is ${status} (${Math.round((Date.now() - t0) / 1000)}s)   `);
+    console.log(`   preview   : ${decided.execution?.status ?? '(none)'}  ${decided.execution?.detail ?? ''}`);
+    for (const e of decided.action.auditTrail ?? []) {
+      console.log(`   audit     : ${e.timestamp}  ${e.actor}  ${e.previousStatus} -> ${e.newStatus}  (${e.reason})`);
     }
-    console.log(status === 'RESOLVED' ? `\n   ✔ ${incident.id} RESOLVED: the approved fix worked.` : '\n   ✘ still not resolved after 3 minutes.');
+
+    if (decided.execution?.status === 'APPLIED') {
+      // Only an older backend that still executes approved actions reaches this branch.
+      say('Watching recovery (incident resolves after 45 s without errors)...');
+      const t0 = Date.now();
+      let status = 'OPEN';
+      while (Date.now() - t0 < 180_000 && status !== 'RESOLVED') {
+        await sleep(3000);
+        status = (await api('/api/incidents')).body.find((i) => i.id === incident.id)?.status ?? status;
+        process.stdout.write(`\r\x1b[K   ${incident.id} is ${status} (${Math.round((Date.now() - t0) / 1000)}s)   `);
+      }
+      console.log(status === 'RESOLVED' ? `\n   ✔ ${incident.id} RESOLVED.` : '\n   ✘ still not resolved after 3 minutes.');
+    } else {
+      say('Approved as a DRY RUN: TraceGuard recorded the decision and previewed the rollback. Nothing was applied to the sandbox.');
+    }
   } else if (approve) {
     say('Nothing to approve: TraceGuard abstained and proposed no action. That is the correct outcome for this fault.');
   } else {
-    say('Done. Add --approve to confirm and execute the fix, or use the UI / the review and decide endpoints.');
+    say('Done. Add --approve to confirm and approve the dry-run fix, or use the UI / the review and decide endpoints.');
   }
   console.log('   To rerun cleanly: npm run demo:reset (no wait needed after a resolved incident, otherwise wait 5+ minutes).');
 }
